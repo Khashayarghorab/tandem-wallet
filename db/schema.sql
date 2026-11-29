@@ -55,6 +55,7 @@ begin
     execute format('create policy household_access on public.%I for all to authenticated using (exists(select 1 from public.wallet_members where user_id=(select auth.uid()))) with check (exists(select 1 from public.wallet_members where user_id=(select auth.uid())))',t);
   end loop;
 end $$;
+grant update(date,kind,person,description,cents,category,subcategory,owner), delete on public.wallet_entries to authenticated;
 grant update(cents) on public.wallet_limits to authenticated;
 -- PostgREST upsert sets the supplied key columns as well.
 grant update(month,level,category) on public.wallet_limits to authenticated;
