@@ -43,9 +43,10 @@ async function write(action,b){
 }
 function login(message='',register=false){
   el('nav').innerHTML='';el('mode').textContent='CAD · Calgary';
-  el('app').innerHTML=`<section class="login"><p class="eyebrow">Household wallet</p><h1>Welcome to Tandem.</h1><div class="panel"><h2>${register?'Create your account':'Sign in'}</h2><p class="muted">Mahnaz and Khashayar’s shared wallet</p><form id="signin" class="form"><label>Email<input name="email" type="email" autocomplete="username" required></label><label>Password<input name="password" type="password" autocomplete="${register?'new-password':'current-password'}" ${register?'minlength="12"':''} required></label><button class="primary" ${cfg.configured?'':'disabled'}>${register?'Create account':'Sign in'}</button><button type="button" id="authToggle" class="textbtn">${register?'Already registered? Sign in':'First visit? Create account'}</button><div class="error" role="alert" id="loginError">${esc(message||(!cfg.configured?'Connect Supabase to enable household sign-in.':''))}</div></form></div></section>`;
+  el('app').innerHTML=`<section class="login"><p class="eyebrow">Household wallet</p><h1>Welcome to Tandem.</h1><div class="panel"><h2>${register?'Create your account':'Sign in'}</h2><p class="muted">Mahnaz and Khashayar’s shared wallet</p><form id="signin" class="form"><label>Email<input name="email" type="email" autocomplete="username" required></label><label>Password<input name="password" type="password" autocomplete="${register?'new-password':'current-password'}" ${register?'minlength="12"':''} required></label><button class="primary" ${cfg.configured?'':'disabled'}>${register?'Create account':'Sign in'}</button><button type="button" id="authToggle" class="textbtn">${register?'Already registered? Sign in':'First visit? Create account'}</button><button type="button" id="forgotPassword" class="textbtn">Forgot password?</button><div class="error" role="alert" id="loginError">${esc(message||(!cfg.configured?'Connect Supabase to enable household sign-in.':''))}</div></form></div></section>`;
   el('signin').onsubmit=async e=>{e.preventDefault();const btn=e.target.querySelector('button');btn.disabled=true;try{if(register){const result=await api('signup',Object.fromEntries(new FormData(e.target)));login(result.message);return;}await api('login',Object.fromEntries(new FormData(e.target)));await refresh(true);}catch(x){el('loginError').textContent=x.message;}finally{btn.disabled=false;}};
   el('authToggle').onclick=()=>login('',!register);
+  el('forgotPassword').onclick=()=>passwordForm();
 }
 const btn=(action,label,k='',style='')=>`<button data-action="${action}" class="${style}">${k?icon(k):''}${esc(label)}</button>`;
 function heading(title,actions){return `<div class="head"><div><p class="eyebrow">Mahnaz &amp; Khashayar ${demo?'<span class="demotag">Sample wallet</span>':''}</p><h1>${title}</h1><label class="month"><input aria-label="Wallet month" id="month" type="month" min="1900-01" max="2199-12" value="${month}"></label></div><div class="actions">${actions}</div></div>`;}
@@ -166,6 +167,26 @@ document.addEventListener('click',async e=>{
 el('dialog').addEventListener('close',()=>{if(!el('dialog').open)el('modal').replaceChildren();});
 window.addEventListener('focus',()=>{if(ready&&!el('dialog').open)refresh().catch(x=>toast(x.message));});
 window.addEventListener('storage',e=>{if(demo&&e.key===demoKey&&!el('dialog').open)refresh().catch(x=>toast(x.message));});
-async function start(){try{cfg=await api('config');demo=!cfg.configured&&cfg.demoAllowed;if(!cfg.configured&&!demo){login();return;}await refresh(true);}catch(x){login(x.status===401?'':x.message);}}
+function passwordForm(token=null){
+  el('nav').innerHTML='';
+  el('app').innerHTML=`<section class="login"><div class="panel"><h2>${token?'Choose a new password':'Reset your password'}</h2><form id="passwordForm" class="form gap">${token?'<label>New password<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></label><label>Confirm password<input name="confirm" type="password" autocomplete="new-password" required></label>':'<label>Email<input name="email" type="email" autocomplete="username" required></label>'}<button class="primary" type="submit">${token?'Save new password':'Send reset email'}</button><button type="button" id="backToLogin" class="textbtn">Back to sign in</button><div id="passwordError" class="error" role="alert"></div></form></div></section>`;
+  el('backToLogin').onclick=()=>login();
+  el('passwordForm').onsubmit=async e=>{
+    e.preventDefault();const f=e.target,b=f.querySelector('[type=submit]');b.disabled=true;
+    try{
+      if(token&&f.elements.password.value!==f.elements.confirm.value)throw Error('The passwords do not match.');
+      const result=await api(token?'reset':'recover',token?{token,password:f.elements.password.value}:{email:f.elements.email.value});
+      login(result.message);
+    }catch(x){if(el('passwordError'))el('passwordError').textContent=x.message;}
+    finally{b.disabled=false;}
+  };
+}
+async function start(){try{const params=new URLSearchParams(location.hash.slice(1));
+const recovery=params.get('type')==='recovery'?params.get('access_token'):null;
+const authError=params.get('error_description');
+if(params.has('access_token')||authError)history.replaceState(null,'',location.pathname);
+cfg=await api('config');
+if(recovery){passwordForm(recovery);return;}
+if(authError){login('This email link has expired or was already used. Select Forgot password to request a fresh link.');return;}demo=!cfg.configured&&cfg.demoAllowed;if(!cfg.configured&&!demo){login();return;}await refresh(true);}catch(x){login(x.status===401?'':x.message);}}
 start();
 
