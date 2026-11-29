@@ -104,6 +104,18 @@ export default async function handler(req,res){
     if(b.action==='state') return send(200,{...await state(b.month,token),person});
     const insert=(name,body,prefer='return=minimal')=>upstream(table(name,''),{method:'POST',body,token,headers:{Prefer:prefer}});
     if(b.action==='entry'){await insert('entries',entryFields(b),'resolution=ignore-duplicates,return=minimal');return send(200,{});}
+    if(b.action==='update'){
+      const {id,...fields}=entryFields(b);
+      const rows=await upstream(table('entries','id=eq.'+id),{method:'PATCH',body:fields,token,headers:{Prefer:'return=representation'}});
+      if(!rows?.length)fail(404,'This transaction no longer exists. Refresh the wallet.');
+      return send(200,{});
+    }
+    if(b.action==='remove'){
+      if(!/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(String(b.id)))fail(400,'Choose a transaction to delete.');
+      const rows=await upstream(table('entries','id=eq.'+b.id),{method:'DELETE',token,headers:{Prefer:'return=representation'}});
+      if(!rows?.length)fail(404,'This transaction no longer exists. Refresh the wallet.');
+      return send(200,{});
+    }
     if(b.action==='category'){
       if(!label(b.category)||!label(b.subcategory))fail(400,'Enter both names using up to 64 characters.');
       await insert('categories',{category:b.category.trim(),subcategory:b.subcategory.trim()},'resolution=ignore-duplicates,return=minimal');return send(200,{});
