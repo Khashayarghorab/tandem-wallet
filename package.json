@@ -1,0 +1,8 @@
+{
+  "name": "tandem-household-wallet",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": { "dev": "node --env-file-if-exists=.env.local scripts/dev.js", "build": "node scripts/build.js", "test": "node --test tests/*.test.js" },
+  "engines": { "node": ">=22" }
+}

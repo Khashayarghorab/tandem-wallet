@@ -1,0 +1,171 @@
+import { people, colors, cash, cents, localDate, validMonth, summary, sample } from './model.js';
+const $=s=>document.querySelector(s);
+const el=id=>document.getElementById(id);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const paths={plus:'M12 5v14 M5 12h14',scan:'M3 8V4h4 M17 4h4v4 M21 16v4h-4 M7 20H3v-4 M6 12h12',income:'M6 7l9 9 M8 16h7V9',expense:'M6 17l9-9 M8 8h7v7',wallet:'M3 7h17v13H3z M4 7V5l13-2v4 M16 11h5v5h-5z',people:'M5 19c0-4 2-6 6-6s6 2 6 6 M8 7a3 3 0 1 0 6 0 3 3 0 1 0-6 0 M17 7q4 0 3 4 M18 14q4 1 4 5',receipt:'M5 3l2 1 2-1 3 1 3-1 2 1 2-1v18l-3-2-4 2-4-2-3 2z M8 8h8 M8 12h6',spark:'M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z',bag:'M4 8h16l-1 13H5z M9 8V6a3 3 0 0 1 6 0v2',home:'M3 11l9-8 9 8 M6 10v11h12V10',close:'M6 6l12 12 M18 6L6 18',transfer:'M3 8h17l-4-4 M21 16H4l4 4'};
+const icon=k=>`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[k]||paths.wallet}"/></svg>`;
+const opts=arr=>arr.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join('');
+const navs=['Overview','Transactions','Budgets','Insights'];
+let page='Overview',month=localDate().slice(0,7),data={rows:[],catalog:[],limits:[]},cfg={},demo=false,who='',ready=false,rev=0,tips=null,filter='All',search='',busyAI=false;
+const keys=()=>[...new Set(data.catalog.map(r=>r.category))].sort();
+const monthName=()=>new Intl.DateTimeFormat('en-CA',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(month+'-01T12:00Z'));
+const dateLabel=s=>new Intl.DateTimeFormat('en-CA',{month:'short',day:'numeric',timeZone:'UTC'}).format(new Date(s+'T12:00Z'));
+let timer;
+function toast(message){el('toast').textContent=message;clearTimeout(timer);timer=setTimeout(()=>el('toast').textContent='',3500);}
+async function api(action,params={}){
+  const r=await fetch('/api/wallet',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,...params})});
+  const out=await r.json();
+  if(!r.ok){if(r.status===401&&ready){ready=false;who='';tips=null;data={rows:[],catalog:[],limits:[]};if(el('dialog').open)el('dialog').close();login();}throw Object.assign(Error(out.error||'Request failed.'),{status:r.status});}
+  return out;
+}
+const demoKey='tandem-sample-v1';
+function demoDB(){
+  const raw=localStorage.getItem(demoKey);
+  if(raw)return JSON.parse(raw);
+  const d=sample(localDate().slice(0,7));localStorage.setItem(demoKey,JSON.stringify(d));return d;
+}
+async function refresh(first=false){
+  const ticket=++rev;
+  let next;
+  if(demo){const d=demoDB();next={catalog:d.catalog,rows:d.rows.filter(r=>r.date.startsWith(month)),limits:d.limits.filter(l=>l.month===month)};}
+  else next=await api('state',{month});
+  if(ticket!==rev)return;
+  data={...next,rows:next.rows.filter(r=>r.kind!=='transfer')};who=next.person||'Khashayar';ready=true;if(first)page=navs.find(n=>'#'+n.toLowerCase()===location.hash)||'Overview';
+  data.rows.sort((a,b)=>b.date.localeCompare(a.date)||a.description.localeCompare(b.description));render();
+}
+async function write(action,b){
+  if(!demo)return api(action,b);
+  const d=demoDB();
+  if(action==='entry'&&!d.rows.some(r=>r.id===b.id))d.rows.push(b);
+  if(action==='limit'){d.limits=d.limits.filter(l=>!(l.month===b.month&&l.level===b.level&&l.category===b.category));d.limits.push(b);}
+  if(action==='category'&&!d.catalog.some(r=>r.category===b.category&&r.subcategory===b.subcategory))d.catalog.push(b);
+  localStorage.setItem(demoKey,JSON.stringify(d));
+}
+function login(message='',register=false){
+  el('nav').innerHTML='';el('mode').textContent='CAD · Calgary';
+  el('app').innerHTML=`<section class="login"><p class="eyebrow">Household wallet</p><h1>Welcome to Tandem.</h1><div class="panel"><h2>${register?'Create your account':'Sign in'}</h2><p class="muted">Mahnaz and Khashayar’s shared wallet</p><form id="signin" class="form"><label>Email<input name="email" type="email" autocomplete="username" required></label><label>Password<input name="password" type="password" autocomplete="${register?'new-password':'current-password'}" ${register?'minlength="12"':''} required></label><button class="primary" ${cfg.configured?'':'disabled'}>${register?'Create account':'Sign in'}</button><button type="button" id="authToggle" class="textbtn">${register?'Already registered? Sign in':'First visit? Create account'}</button><div class="error" role="alert" id="loginError">${esc(message||(!cfg.configured?'Connect Supabase to enable household sign-in.':''))}</div></form></div></section>`;
+  el('signin').onsubmit=async e=>{e.preventDefault();const btn=e.target.querySelector('button');btn.disabled=true;try{if(register){const result=await api('signup',Object.fromEntries(new FormData(e.target)));login(result.message);return;}await api('login',Object.fromEntries(new FormData(e.target)));await refresh(true);}catch(x){el('loginError').textContent=x.message;}finally{btn.disabled=false;}};
+  el('authToggle').onclick=()=>login('',!register);
+}
+const btn=(action,label,k='',style='')=>`<button data-action="${action}" class="${style}">${k?icon(k):''}${esc(label)}</button>`;
+function heading(title,actions){return `<div class="head"><div><p class="eyebrow">Mahnaz &amp; Khashayar ${demo?'<span class="demotag">Sample wallet</span>':''}</p><h1>${title}</h1><label class="month"><input aria-label="Wallet month" id="month" type="month" min="1900-01" max="2199-12" value="${month}"></label></div><div class="actions">${actions}</div></div>`;}
+function card(label,value,caption,k,theme=''){return `<article class="card ${theme}">${theme==='dark'?'<div class="rings"></div>':''}<div class="klabel"><span class="ico ${k==='expense'?'peach':''}">${icon(k)}</span>${label}</div><div class="value">${cash(value)}</div><div class="small">${caption}</div></article>`;}
+function meter(name,spent,limit){
+  const balance=limit-spent,over=limit&&balance<0,pct=limit?Math.min(100,spent/limit*100):0;
+  return `<div class="budgetrow"><div class="line"><b>${esc(name)}</b><span class="num">${cash(spent)}</span></div><div class="track"><div class="fill" style="--swatch:${over?'#ad624a':name==='Mahnaz'?'#cd997c':name==='Khashayar'?'#a196ba':'#5c876c'};--progress:${pct}%"></div></div><div class="small ${over?'over':''}">${limit?`${cash(Math.abs(balance))} ${over?'over':'left'} of ${cash(limit)}`:'No limit set'}</div></div>`;
+}
+function ownerMeters(s){return ['Shared',...people].map(name=>meter(name,s.byOwner[name],data.limits.find(l=>l.level==='owner'&&l.category===name)?.cents||0)).join('');}
+function pie(s){
+  let ranked=Object.entries(s.byCategory).sort((a,b)=>b[1]-a[1]);
+  if(!ranked.length)return '<p class="empty">Your first expense will appear here.</p>';
+  if(ranked.length>4)ranked=[...ranked.slice(0,4),['Remaining categories',ranked.slice(4).reduce((a,r)=>a+r[1],0)]];
+  let pos=0;
+  const stops=ranked.map((r,i)=>{const start=pos;pos+=r[1]*100/s.spent;return `${colors[i]} ${start}% ${pos}%`;});
+  return `<div class="piearea"><div class="pie" style="background:conic-gradient(${stops.join(',')})"><div class="piecenter"><span>Spent</span><b>${cash(s.spent,false)}</b></div></div><div class="legend">${ranked.map(([name,v],i)=>`<div class="legendrow"><span class="dot" style="--swatch:${colors[i]}"></span><span>${esc(name)}</span><b>${Math.round(v/s.spent*100)}%</b></div>`).join('')}</div></div>`;
+}
+function table(rows){
+  if(!rows.length)return '<p class="empty">No transactions match this view.</p>';
+  return `<div class="scroll"><table class="table"><thead><tr><th>Transaction</th><th class="optional">Date</th><th>Budget / person</th><th>Amount</th></tr></thead><tbody>${rows.map(r=>`<tr><td><div class="desc"><span class="ico">${icon(r.kind==='expense'?(r.category==='Rent'?'home':'bag'):r.kind==='income'?'income':'transfer')}</span><div><b>${esc(r.description)}</b><small>${r.kind==='expense'?esc(r.category)+' · '+esc(r.subcategory):r.kind==='income'?'Income':'Contribution to shared wallet'}</small></div></div></td><td class="optional">${dateLabel(r.date)}</td><td><span class="pill tag${esc(r.owner||r.person)}">${esc(r.owner||r.person)}</span>${r.kind==='expense'?`<div class="small">${esc(r.person)+' paid'}</div>`:''}</td><td class="amount ${r.kind==='income'?'income':''}">${r.kind==='expense'?'−':r.kind==='income'?'+':''}${cash(r.cents)}</td></tr>`).join('')}</tbody></table></div>`;
+}
+const panelTitle=(title,sub='',action='')=>`<div class="panelhead"><div><h2>${title}</h2>${sub?`<p class="muted">${sub}</p>`:''}</div>${action}</div>`;
+function render(){
+  if(!ready)return;
+  el('nav').innerHTML=navs.map(n=>`<button class="tab ${page===n?'active':''}" ${page===n?'aria-current="page"':''} data-page="${n}">${n}</button>`).join('');
+  el('mode').innerHTML=demo?'Local sample · CAD':`${esc(who)} · CAD ${btn('logout','Sign out','','textbtn')}`;
+  const s=summary(data.rows,data.limits);
+  const add=btn('scan','Scan receipt','scan')+btn('add','Add transaction','plus','primary');
+  let view='';
+  if(page==='Overview')view=heading('Wallet overview',add)+`<div class="kpis">${card('Income left this month',s.net,'Income minus household spending','wallet','dark')}${card('Pooled income',s.income,'From both partners','income')}${card('Total spending',s.spent,'Shared and personal expenses','expense')}</div><div class="grid"><section class="panel">${panelTitle('Spending breakdown','By expense category')}${pie(s)}</section><section class="panel">${panelTitle('Budget pulse','Monthly spending against your limits',btn('budgets','Manage','','textbtn'))}${ownerMeters(s)}</section></div><section class="panel">${panelTitle('Recent transactions','',btn('transactions','View all','','textbtn'))}${table(data.rows.slice(0,5))}</section>${members(s)}`;
+  if(page==='Transactions')view=heading('Transactions',add)+`<section class="panel"><div class="toolrow"><input type="search" id="query" aria-label="Search transactions" placeholder="Search transactions" value="${esc(search)}"><select aria-label="Filter by transaction type" id="filter">${opts(['All','Expense','Income'])}</select></div><div id="entries"></div></section>${members(s)}`;
+  if(page==='Budgets')view=heading('Monthly budgets',btn('category','Add category','plus')+btn('limit','Set a limit','wallet','primary'))+`<div class="grid"><section class="panel">${panelTitle('Shared & personal','Each expense uses one of these three budgets.')}${ownerMeters(s)}</section><section class="panel">${panelTitle('Category limits','Category limits track the same spending by purpose.')}${data.limits.filter(l=>l.level==='category').map(l=>meter(l.category,s.byCategory[l.category]||0,l.cents)).join('')||'<p class="empty">Set a category limit for this month.</p>'}</section></div><section class="panel">${panelTitle('Expense categories')}${keys().map(c=>`<div class="insight"><b>${esc(c)}</b><div class="small">${data.catalog.filter(r=>r.category===c).map(r=>esc(r.subcategory)).join(' · ')}</div></div>`).join('')}</section>`;
+  if(page==='Insights')view=heading('Spending insights','')+`<section class="panel listpanel">${panelTitle('Monthly snapshot',esc(monthName()))}${ownerMeters(s)}<p class="muted">Combined income ${cash(s.income)} · Spending ${cash(s.spent)} · Net ${cash(s.net)}</p></section><section class="panel">${panelTitle('Budget advice','Generate suggestions from this month’s totals and limits.')}<p class="muted">${demo?'You’re viewing sample data. AI advice is available in the connected wallet.':cfg.ai?'Only monthly amounts, budget names and limits are sent to the AI provider.':'Add the AI provider key to enable suggestions.'}</p>${!demo&&cfg.ai?`<button class="primary" data-action="advise" ${busyAI||!data.rows.length?'disabled':''}>${icon('spark')}${busyAI?'Generating…':'Generate advice'}</button>`:''}<div aria-live="polite">${(tips||[]).map(t=>`<div class="insight">${esc(t)}</div>`).join('')}</div></section>`;
+  el('app').innerHTML=view;
+  el('month').onchange=async e=>{if(!validMonth(e.target.value))return;const before=month;month=e.target.value;tips=null;try{await refresh();}catch(x){month=before;render();toast(x.message);}};
+  if(page==='Transactions'){el('filter').value=filter;el('query').oninput=e=>{search=e.target.value;drawEntries();};el('filter').onchange=e=>{filter=e.target.value;drawEntries();};drawEntries();}
+}
+function members(s){return `<section class="panel gap">${panelTitle('Income by earner','Both partners’ earnings go into the same household total.')}<div class="pair">${people.map(p=>`<div class="memberCard"><h3>${p}</h3><div class="line"><span>Income</span><b>${cash(s.members[p].income)}</b></div></div>`).join('')}</div></section>`;}
+function drawEntries(){el('entries').innerHTML=table(data.rows.filter(r=>(filter==='All'||r.kind===filter.toLowerCase())&&[r.description,r.category,r.subcategory,r.person,r.owner].filter(Boolean).join(' ').toLowerCase().includes(search.toLowerCase())));}
+function navigate(p){if(!navs.includes(p))return;page=p;history.replaceState(null,'','#'+p.toLowerCase());render();window.scrollTo(0,0);}
+function modal(title,html){
+  el('modal').innerHTML=`<div class="panelhead"><h2>${esc(title)}</h2><button class="close" aria-label="Close" data-action="close">${icon('close')}</button></div>${html}`;
+  if(!el('dialog').open)el('dialog').showModal();
+}
+const field=(caption,html)=>`<label>${caption}${html}</label>`;
+const select=(name,choices)=>`<select name="${name}" required>${opts(choices)}</select>`;
+const errorBox='<div class="error" id="formError" role="alert"></div>';
+function bindSave(cb){
+  const f=el('form');f.onsubmit=async e=>{e.preventDefault();const button=f.querySelector('[type=submit]');if(button.disabled)return;button.disabled=true;el('formError').textContent='';
+    try{await cb(f,new FormData(f));tips=null;el('dialog').close();await refresh();toast('Saved to your wallet.');}
+    catch(x){if(el('dialog').open&&el('formError'))el('formError').textContent=x.message;else toast(x.message);}finally{button.disabled=false;}};
+}
+function entryForm(draft=null,image=null,note='',receiptId=null,payer=who){
+  const id=receiptId||crypto.randomUUID(),review=draft!==null;
+  const today=localDate(),date=review?(draft.date||''):(today.startsWith(month)?today:month+'-01');
+  modal(review?'Review receipt':'Add transaction',`<form id="form" class="form">${image?`<img class="receiptPreview" alt="Receipt under review" src="${image}">`:''}${review?`<div class="receiptNote">${esc(note||'Check the receipt details before recording this expense.')}</div>`:field('Transaction type','<select name="kind"><option value="expense">Expense</option><option value="income">Income</option></select>')}${field('Merchant or description',`<input name="description" maxlength="120" required value="${esc(draft?.description)}">`)}<div class="pair">${field('Amount (CAD)',`<input type="number" name="amount" min=".01" step=".01" max="99999999.99" inputmode="decimal" required value="${esc(draft?.amount)}">`)}${field('Date',`<input name="date" type="date" min="1900-01-01" max="2199-12-31" value="${esc(date)}" required>`)}</div>${field('<span id="personLabel">Recorded payer</span>',select('person',people))}<div class="form" id="expenseFields"><div class="pair">${field('Whose budget?',select('owner',['Shared',...people]))}</div><div class="pair">${field('Category','<select name="category" required></select>')}${field('Subcategory','<select name="subcategory" required></select>')}</div></div>${errorBox}<button class="primary" type="submit">${review?'Confirm & record expense':'Save transaction'}</button></form>`);
+  const f=el('form'),n=f.elements;n.person.value=payer||people[0];
+  function subs(value){const a=data.catalog.filter(r=>r.category===n.category.value).map(r=>r.subcategory);n.subcategory.innerHTML=opts(a);if(a.includes(value))n.subcategory.value=value;}
+  function cats(value,sub){const a=keys().filter(c=>people.every(p=>c!==p+'’s expenses'||p===n.owner.value));n.category.innerHTML=(!value&&review?'<option value="">Choose category</option>':'')+opts(a);if(a.includes(value))n.category.value=value;subs(sub);}
+  if(draft && people.includes(draft.owner))n.owner.value=draft.owner;
+  if(draft?.category){const p=people.find(p=>draft.category===p+'’s expenses');if(p)n.owner.value=p;}
+  cats(draft?.category||(!review?'Groceries':''),draft?.subcategory);n.category.onchange=()=>subs();n.owner.onchange=()=>cats(n.owner.value==='Shared'?'Groceries':n.owner.value+'’s expenses');
+  if(n.kind)n.kind.onchange=()=>{const expense=n.kind.value==='expense';el('expenseFields').hidden=!expense;el('expenseFields').querySelectorAll('select').forEach(x=>x.disabled=!expense);el('personLabel').textContent=expense?'Recorded payer':n.kind.value==='income'?'Income received by':'Contributed by';};
+  bindSave(async(f,v)=>{const kind=v.get('kind')||'expense',expense=kind==='expense';const b={id,kind,date:v.get('date'),person:v.get('person'),description:v.get('description').trim(),cents:cents(v.get('amount')),category:expense?v.get('category'):null,subcategory:expense?v.get('subcategory'):null,owner:expense?v.get('owner'):null};if(!b.description)throw Error('Enter a description.');await write('entry',b);month=b.date.slice(0,7);});
+}
+function limitForm(){
+  modal('Set a monthly limit',`<form id="form" class="form"><p class="muted">${esc(monthName())}</p>${field('Limit type','<select name="level"><option value="owner">Shared or personal budget</option><option value="category">Expense category</option></select>')}${field('Budget','<select name="category" required></select>')}${field('Monthly limit (CAD)','<input name="amount" type="number" min=".01" step=".01" max="99999999.99" required>')}${errorBox}<button class="primary" type="submit">Save limit</button></form>`);
+  const n=el('form').elements;
+  const prior=()=>{const x=data.limits.find(l=>l.level===n.level.value&&l.category===n.category.value);n.amount.value=x?(x.cents/100).toFixed(2):'';};
+  const targets=()=>{n.category.innerHTML=opts(n.level.value==='owner'?['Shared',...people]:keys());prior();};
+  targets();n.level.onchange=targets;n.category.onchange=prior;
+  bindSave(async(f,v)=>write('limit',{month,category:v.get('category'),level:v.get('level'),cents:cents(v.get('amount'))}));
+}
+function categoryForm(){
+  modal('Add category or subcategory',`<form id="form" class="form">${field('Category','<input name="category" list="existing" maxlength="64" required placeholder="Choose or type a category">')}<datalist id="existing">${opts(keys())}</datalist>${field('Subcategory','<input name="subcategory" maxlength="64" required>')}${errorBox}<button class="primary" type="submit">Save category</button></form>`);
+  bindSave(async(f,v)=>{const category=v.get('category').trim(),subcategory=v.get('subcategory').trim();if(!category||!subcategory)throw Error('Enter both names.');await write('category',{category,subcategory});});
+}
+async function readPhoto(file){
+  if(!file||file.size>25*1024*1024)throw Error('Choose a photo smaller than 25 MB.');
+  const url=URL.createObjectURL(file),img=new Image();img.src=url;
+  try{await img.decode();const scale=Math.min(1,2000/Math.max(img.width,img.height));const c=document.createElement('canvas');c.width=Math.max(1,Math.round(img.width*scale));c.height=Math.max(1,Math.round(img.height*scale));const ctx=c.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(img,0,0,c.width,c.height);const photo=c.toDataURL('image/jpeg',.78);if(photo.length>3500000)throw Error('Photo is too large. Crop the receipt and try again.');return photo;}
+  catch(x){throw Error(x.message.includes('too large')?x.message:'This photo could not be opened. Choose a JPEG, PNG or WebP image.');}finally{URL.revokeObjectURL(url);}
+}
+function scanForm(){
+  const ai=!demo&&cfg.ai;
+  modal('Scan a receipt',`<form id="scanForm" class="form"><p class="muted">${ai?'Clear receipts save automatically. You’ll review mixed purchases and uncertain details.':'Choose a receipt photo and review it alongside your entry. Automatic reading requires a connected AI provider.'} Tandem stores the expense details only.</p>${field('Recorded payer',select('payer',people))}${field('Receipt photo','<input name="photo" type="file" accept="image/*" required>')}${errorBox}<button type="submit" class="primary">${icon('scan')}${ai?'Scan & save clear receipts':'Open for manual review'}</button></form>`);
+  const f=el('scanForm');f.elements.payer.value=who||people[0];
+  f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector('button');b.disabled=true;b.textContent='Opening photo…';let img;
+    try{img=await readPhoto(f.elements.photo.files[0]);if(f!==el('scanForm')||!el('dialog').open)return;const payer=f.elements.payer.value;
+      const bytes=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(img)));
+      const hex=Array.from(bytes.slice(0,16),v=>v.toString(16).padStart(2,'0')).join('');
+      const receiptId=[hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
+      let draft={},note='Enter the details from the photo before confirming.';
+      if(ai){b.textContent='Reading receipt…';try{draft=await api('receipt',{image:img});note=draft.note||'Check the suggested fields and choose whose budget to use.';}catch(x){note=x.message+' You can enter the details below.';}}
+      if(f!==el('scanForm')||!el('dialog').open)return;
+      if(draft.autoSave){
+        await write('entry',{id:receiptId,kind:'expense',person:payer,owner:draft.owner,date:draft.date,description:draft.description,category:draft.category,subcategory:draft.subcategory,cents:cents(draft.amount)});
+        month=draft.date.slice(0,7);tips=null;el('dialog').close();await refresh();toast(draft.description+' · '+cash(cents(draft.amount))+' recorded in '+draft.owner);return;
+      }
+      entryForm(draft,img,note,receiptId,payer);
+    }catch(x){if(el('formError'))el('formError').textContent=x.message;b.disabled=false;b.textContent='Try another photo';}};
+}
+document.addEventListener('click',async e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.page){navigate(b.dataset.page);return;}
+  try{switch(b.dataset.action){
+    case 'close':el('dialog').close();break;
+    case 'add':entryForm();break;
+    case 'scan':scanForm();break;
+    case 'limit':limitForm();break;
+    case 'category':categoryForm();break;
+    case 'transactions':navigate('Transactions');break;
+    case 'budgets':navigate('Budgets');break;
+    case 'logout':await api('logout');ready=false;who='';tips=null;data={rows:[],catalog:[],limits:[]};login();break;
+    case 'advise':{const forMonth=month;busyAI=true;render();try{const result=await api('insights',{month});if(month===forMonth)tips=result.tips;}finally{busyAI=false;render();}break;}
+  }}catch(x){toast(x.message);}
+});
+el('dialog').addEventListener('close',()=>{if(!el('dialog').open)el('modal').replaceChildren();});
+window.addEventListener('focus',()=>{if(ready&&!el('dialog').open)refresh().catch(x=>toast(x.message));});
+window.addEventListener('storage',e=>{if(demo&&e.key===demoKey&&!el('dialog').open)refresh().catch(x=>toast(x.message));});
+async function start(){try{cfg=await api('config');demo=!cfg.configured&&cfg.demoAllowed;if(!cfg.configured&&!demo){login();return;}await refresh(true);}catch(x){login(x.status===401?'':x.message);}}
+start();
+
