@@ -2,7 +2,7 @@ import { people, colors, cash, cents, localDate, validMonth, summary, sample } f
 const $=s=>document.querySelector(s);
 const el=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const paths={plus:'M12 5v14 M5 12h14',scan:'M3 8V4h4 M17 4h4v4 M21 16v4h-4 M7 20H3v-4 M6 12h12',income:'M6 7l9 9 M8 16h7V9',expense:'M6 17l9-9 M8 8h7v7',wallet:'M3 7h17v13H3z M4 7V5l13-2v4 M16 11h5v5h-5z',people:'M5 19c0-4 2-6 6-6s6 2 6 6 M8 7a3 3 0 1 0 6 0 3 3 0 1 0-6 0 M17 7q4 0 3 4 M18 14q4 1 4 5',receipt:'M5 3l2 1 2-1 3 1 3-1 2 1 2-1v18l-3-2-4 2-4-2-3 2z M8 8h8 M8 12h6',spark:'M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z',bag:'M4 8h16l-1 13H5z M9 8V6a3 3 0 0 1 6 0v2',home:'M3 11l9-8 9 8 M6 10v11h12V10',close:'M6 6l12 12 M18 6L6 18',transfer:'M3 8h17l-4-4 M21 16H4l4 4'};
+const paths={plus:'M12 5v14 M5 12h14',scan:'M3 8V4h4 M17 4h4v4 M21 16v4h-4 M7 20H3v-4 M6 12h12',income:'M6 7l9 9 M8 16h7V9',expense:'M6 17l9-9 M8 8h7v7',wallet:'M3 7h17v13H3z M4 7V5l13-2v4 M16 11h5v5h-5z',people:'M5 19c0-4 2-6 6-6s6 2 6 6 M8 7a3 3 0 1 0 6 0 3 3 0 1 0-6 0 M17 7q4 0 3 4 M18 14q4 1 4 5',receipt:'M5 3l2 1 2-1 3 1 3-1 2 1 2-1v18l-3-2-4 2-4-2-3 2z M8 8h8 M8 12h6',spark:'M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z',bag:'M4 8h16l-1 13H5z M9 8V6a3 3 0 0 1 6 0v2',home:'M3 11l9-8 9 8 M6 10v11h12V10',close:'M6 6l12 12 M18 6L6 18',edit:'M4 20h4L19 9l-4-4L4 16z M13 7l4 4',trash:'M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 11v6 M14 11v6',transfer:'M3 8h17l-4-4 M21 16H4l4 4'};
 const icon=k=>`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[k]||paths.wallet}"/></svg>`;
 const opts=arr=>arr.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join('');
 const navs=['Overview','Transactions','Budgets','Insights'];
@@ -37,6 +37,8 @@ async function write(action,b){
   if(!demo)return api(action,b);
   const d=demoDB();
   if(action==='entry'&&!d.rows.some(r=>r.id===b.id))d.rows.push(b);
+  if(action==='update')d.rows=d.rows.map(r=>r.id===b.id?b:r);
+  if(action==='remove')d.rows=d.rows.filter(r=>r.id!==b.id);
   if(action==='limit'){d.limits=d.limits.filter(l=>!(l.month===b.month&&l.level===b.level&&l.category===b.category));d.limits.push(b);}
   if(action==='category'&&!d.catalog.some(r=>r.category===b.category&&r.subcategory===b.subcategory))d.catalog.push(b);
   localStorage.setItem(demoKey,JSON.stringify(d));
@@ -66,7 +68,7 @@ function pie(s){
 }
 function table(rows){
   if(!rows.length)return '<p class="empty">No transactions match this view.</p>';
-  return `<div class="scroll"><table class="table"><thead><tr><th>Transaction</th><th class="optional">Date</th><th>Budget / person</th><th>Amount</th></tr></thead><tbody>${rows.map(r=>`<tr><td><div class="desc"><span class="ico">${icon(r.kind==='expense'?(r.category==='Rent'?'home':'bag'):r.kind==='income'?'income':'transfer')}</span><div><b>${esc(r.description)}</b><small>${r.kind==='expense'?esc(r.category)+' · '+esc(r.subcategory):r.kind==='income'?'Income':'Contribution to shared wallet'}</small></div></div></td><td class="optional">${dateLabel(r.date)}</td><td><span class="pill tag${esc(r.owner||r.person)}">${esc(r.owner||r.person)}</span>${r.kind==='expense'?`<div class="small">${esc(r.person)+' paid'}</div>`:''}</td><td class="amount ${r.kind==='income'?'income':''}">${r.kind==='expense'?'−':r.kind==='income'?'+':''}${cash(r.cents)}</td></tr>`).join('')}</tbody></table></div>`;
+  return `<div class="scroll"><table class="table"><thead><tr><th>Transaction</th><th class="optional">Date</th><th>Budget / person</th><th>Amount</th><th aria-label="Actions"></th></tr></thead><tbody>${rows.map(r=>`<tr><td><div class="desc"><span class="ico">${icon(r.kind==='expense'?(r.category==='Rent'?'home':'bag'):r.kind==='income'?'income':'transfer')}</span><div><b>${esc(r.description)}</b><small>${r.kind==='expense'?esc(r.category)+' · '+esc(r.subcategory):r.kind==='income'?'Income':'Contribution to shared wallet'}</small></div></div></td><td class="optional">${dateLabel(r.date)}</td><td><span class="pill tag${esc(r.owner||r.person)}">${esc(r.owner||r.person)}</span>${r.kind==='expense'?`<div class="small">${esc(r.person)+' paid'}</div>`:''}</td><td class="amount ${r.kind==='income'?'income':''}">${r.kind==='expense'?'−':r.kind==='income'?'+':''}${cash(r.cents)}</td><td class="rowactions"><button class="iconbtn" data-action="edit" data-id="${esc(r.id)}" aria-label="Edit ${esc(r.description)}" title="Edit">${icon('edit')}</button><button class="iconbtn" data-action="remove" data-id="${esc(r.id)}" aria-label="Delete ${esc(r.description)}" title="Delete">${icon('trash')}</button></td></tr>`).join('')}</tbody></table></div>`;
 }
 const panelTitle=(title,sub='',action='')=>`<div class="panelhead"><div><h2>${title}</h2>${sub?`<p class="muted">${sub}</p>`:''}</div>${action}</div>`;
 function render(){
@@ -94,15 +96,16 @@ function modal(title,html){
 const field=(caption,html)=>`<label>${caption}${html}</label>`;
 const select=(name,choices)=>`<select name="${name}" required>${opts(choices)}</select>`;
 const errorBox='<div class="error" id="formError" role="alert"></div>';
-function bindSave(cb){
+function bindSave(cb,message='Saved to your wallet.'){
   const f=el('form');f.onsubmit=async e=>{e.preventDefault();const button=f.querySelector('[type=submit]');if(button.disabled)return;button.disabled=true;el('formError').textContent='';
-    try{await cb(f,new FormData(f));tips=null;el('dialog').close();await refresh();toast('Saved to your wallet.');}
+    try{await cb(f,new FormData(f));tips=null;el('dialog').close();await refresh();toast(message);}
     catch(x){if(el('dialog').open&&el('formError'))el('formError').textContent=x.message;else toast(x.message);}finally{button.disabled=false;}};
 }
-function entryForm(draft=null,image=null,note='',receiptId=null,payer=who){
-  const id=receiptId||crypto.randomUUID(),review=draft!==null;
-  const today=localDate(),date=review?(draft.date||''):(today.startsWith(month)?today:month+'-01');
-  modal(review?'Review receipt':'Add transaction',`<form id="form" class="form">${image?`<img class="receiptPreview" alt="Receipt under review" src="${image}">`:''}${review?`<div class="receiptNote">${esc(note||'Check the receipt details before recording this expense.')}</div>`:field('Transaction type','<select name="kind"><option value="expense">Expense</option><option value="income">Income</option></select>')}${field('Merchant or description',`<input name="description" maxlength="120" required value="${esc(draft?.description)}">`)}<div class="pair">${field('Amount (CAD)',`<input type="number" name="amount" min=".01" step=".01" max="99999999.99" inputmode="decimal" required value="${esc(draft?.amount)}">`)}${field('Date',`<input name="date" type="date" min="1900-01-01" max="2199-12-31" value="${esc(date)}" required>`)}</div>${field('<span id="personLabel">Recorded payer</span>',select('person',people))}<div class="form" id="expenseFields"><div class="pair">${field('Whose budget?',select('owner',['Shared',...people]))}</div><div class="pair">${field('Category','<select name="category" required></select>')}${field('Subcategory','<select name="subcategory" required></select>')}</div></div>${errorBox}<button class="primary" type="submit">${review?'Confirm & record expense':'Save transaction'}</button></form>`);
+function entryForm(draft=null,image=null,note='',receiptId=null,payer=who,existing=null){
+  const edit=existing!==null,review=!edit&&draft!==null,id=edit?existing.id:receiptId||crypto.randomUUID();
+  if(edit){draft={...existing,amount:(existing.cents/100).toFixed(2)};payer=existing.person;}
+  const today=localDate(),date=edit?existing.date:review?(draft.date||''):(today.startsWith(month)?today:month+'-01');
+  modal(review?'Review receipt':edit?'Edit transaction':'Add transaction',`<form id="form" class="form">${image?`<img class="receiptPreview" alt="Receipt under review" src="${image}">`:''}${review?`<div class="receiptNote">${esc(note||'Check the receipt details before recording this expense.')}</div>`:field('Transaction type','<select name="kind"><option value="expense">Expense</option><option value="income">Income</option></select>')}${field('Merchant or description',`<input name="description" maxlength="120" required value="${esc(draft?.description)}">`)}<div class="pair">${field('Amount (CAD)',`<input type="number" name="amount" min=".01" step=".01" max="99999999.99" inputmode="decimal" required value="${esc(draft?.amount)}">`)}${field('Date',`<input name="date" type="date" min="1900-01-01" max="2199-12-31" value="${esc(date)}" required>`)}</div>${field('<span id="personLabel">Recorded payer</span>',select('person',people))}<div class="form" id="expenseFields"><div class="pair">${field('Whose budget?',select('owner',['Shared',...people]))}</div><div class="pair">${field('Category','<select name="category" required></select>')}${field('Subcategory','<select name="subcategory" required></select>')}</div></div>${errorBox}<button class="primary" type="submit">${review?'Confirm & record expense':edit?'Save changes':'Save transaction'}</button></form>`);
   const f=el('form'),n=f.elements;n.person.value=payer||people[0];
   function subs(value){const a=data.catalog.filter(r=>r.category===n.category.value).map(r=>r.subcategory);n.subcategory.innerHTML=opts(a);if(a.includes(value))n.subcategory.value=value;}
   function cats(value,sub){const a=keys().filter(c=>people.every(p=>c!==p+'’s expenses'||p===n.owner.value));n.category.innerHTML=(!value&&review?'<option value="">Choose category</option>':'')+opts(a);if(a.includes(value))n.category.value=value;subs(sub);}
@@ -110,7 +113,12 @@ function entryForm(draft=null,image=null,note='',receiptId=null,payer=who){
   if(draft?.category){const p=people.find(p=>draft.category===p+'’s expenses');if(p)n.owner.value=p;}
   cats(draft?.category||(!review?'Groceries':''),draft?.subcategory);n.category.onchange=()=>subs();n.owner.onchange=()=>cats(n.owner.value==='Shared'?'Groceries':n.owner.value+'’s expenses');
   if(n.kind)n.kind.onchange=()=>{const expense=n.kind.value==='expense';el('expenseFields').hidden=!expense;el('expenseFields').querySelectorAll('select').forEach(x=>x.disabled=!expense);el('personLabel').textContent=expense?'Recorded payer':n.kind.value==='income'?'Income received by':'Contributed by';};
-  bindSave(async(f,v)=>{const kind=v.get('kind')||'expense',expense=kind==='expense';const b={id,kind,date:v.get('date'),person:v.get('person'),description:v.get('description').trim(),cents:cents(v.get('amount')),category:expense?v.get('category'):null,subcategory:expense?v.get('subcategory'):null,owner:expense?v.get('owner'):null};if(!b.description)throw Error('Enter a description.');await write('entry',b);month=b.date.slice(0,7);});
+  if(edit&&n.kind){n.kind.value=existing.kind;n.kind.onchange();}
+  bindSave(async(f,v)=>{const kind=v.get('kind')||'expense',expense=kind==='expense';const b={id,kind,date:v.get('date'),person:v.get('person'),description:v.get('description').trim(),cents:cents(v.get('amount')),category:expense?v.get('category'):null,subcategory:expense?v.get('subcategory'):null,owner:expense?v.get('owner'):null};if(!b.description)throw Error('Enter a description.');await write(edit?'update':'entry',b);month=b.date.slice(0,7);},edit?'Transaction updated.':'Saved to your wallet.');
+}
+function removeForm(r){
+  modal('Delete transaction?',`<form id="form" class="form"><p><b>${esc(r.description)}</b> · ${dateLabel(r.date)} · ${cash(r.cents)}</p><p class="muted">This removes it from the wallet for both of you. You can’t undo this.</p>${errorBox}<div class="pair"><button type="button" data-action="close">Cancel</button><button class="primary danger" type="submit">Delete</button></div></form>`);
+  bindSave(async()=>write('remove',{id:r.id}),'Transaction deleted.');
 }
 function limitForm(){
   modal('Set a monthly limit',`<form id="form" class="form"><p class="muted">${esc(monthName())}</p>${field('Limit type','<select name="level"><option value="owner">Shared or personal budget</option><option value="category">Expense category</option></select>')}${field('Budget','<select name="category" required></select>')}${field('Monthly limit (CAD)','<input name="amount" type="number" min=".01" step=".01" max="99999999.99" required>')}${errorBox}<button class="primary" type="submit">Save limit</button></form>`);
@@ -155,6 +163,8 @@ document.addEventListener('click',async e=>{
   try{switch(b.dataset.action){
     case 'close':el('dialog').close();break;
     case 'add':entryForm();break;
+    case 'edit':{const r=data.rows.find(x=>x.id===b.dataset.id);if(r)entryForm(null,null,'',null,who,r);break;}
+    case 'remove':{const r=data.rows.find(x=>x.id===b.dataset.id);if(r)removeForm(r);break;}
     case 'scan':scanForm();break;
     case 'limit':limitForm();break;
     case 'category':categoryForm();break;
