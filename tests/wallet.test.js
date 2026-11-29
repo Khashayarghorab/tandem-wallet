@@ -53,4 +53,21 @@ test('Advice sends aggregates without merchant descriptions or receipt photos',a
   t.mock.method(globalThis,'fetch',async (url,options)=>{const a=JSON.parse(options.body);assert.equal(a.store,false);assert.ok(!options.body.includes(item.description));assert.ok(!options.body.includes('input_image'));return Response.json({status:'completed',output:[{content:[{type:'output_text',text:'{"tips":["Shared spending is $80.00."]}'}]}]});});
   assert.equal((await insights([item],[],'2026-11')).tips.length,1);
 });
-
+test('Editing and deleting change only the chosen entry',async t=>{
+  process.env.SUPABASE_PUBLISHABLE_KEY='sample';process.env.SUPABASE_URL='https://example.test';
+  const calls=[];
+  t.mock.method(globalThis,'fetch',async(url,o={})=>{calls.push({url,method:o.method||'GET',body:o.body});
+    if(url.includes('wallet_members'))return Response.json([{person:'Mahnaz'}]);
+    if(o.method==='PATCH')return Response.json([{id:item.id}]);
+    if(o.method==='DELETE')return Response.json([]);
+    throw Error('Unexpected remote access');});
+  assert.equal((await call({action:'update',...item,cents:9000})).statusCode,401);
+  assert.equal((await call({action:'update',...item,cents:9000},{cookie:'tw_access=t'})).statusCode,200);
+  const patch=calls.find(c=>c.method==='PATCH');
+  assert.ok(patch.url.endsWith('/rest/v1/wallet_entries?id=eq.'+item.id));
+  const sent=JSON.parse(patch.body);assert.equal(sent.cents,9000);assert.equal('id' in sent,false);assert.equal('funding' in sent,false);
+  assert.equal((await call({action:'update',...item,owner:'Shared',category:'Mahnaz’s expenses'},{cookie:'tw_access=t'})).statusCode,400);
+  assert.equal((await call({action:'remove',id:item.id},{cookie:'tw_access=t'})).statusCode,404);
+  assert.ok(calls.some(c=>c.method==='DELETE'&&c.url.endsWith('id=eq.'+item.id)));
+  assert.equal((await call({action:'remove',id:'1 or 1=1'},{cookie:'tw_access=t'})).statusCode,400);
+});
