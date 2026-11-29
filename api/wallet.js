@@ -68,6 +68,20 @@ export default async function handler(req,res){
     const b=typeof req.body==='string'?JSON.parse(req.body):req.body||{};
     if(b.action==='config') return send(200,{configured:config(),demoAllowed:process.env.WALLET_LOCAL_PREVIEW==='1'&&!process.env.VERCEL,ai:Boolean(process.env.OPENAI_API_KEY)});
     if(!config()) fail(503,'Connect Supabase to enable the shared wallet.');
+    if(b.action==='recover'){
+      const email=String(b.email||'').trim().toLowerCase();
+      if(!['ghorab.khashayar@gmail.com','abasimahenaz@gmail.com'].includes(email))fail(400,'Use your household email address.');
+      await upstream('/auth/v1/recover',{method:'POST',body:{email}});
+      return send(200,{message:'Check your inbox and Spam folder for a password reset email. Open the latest link to choose your new password.'});
+    }
+    if(b.action==='reset'){
+      if(!label(b.password,256)||b.password.length<12)fail(400,'Choose a password with at least 12 characters.');
+      if(!label(b.token,8192))fail(401,'Open the latest password reset link from your email.');
+      await membership(b.token);
+      await upstream('/auth/v1/user',{method:'PUT',token:b.token,body:{password:b.password}});
+      setSession(res,null);
+      return send(200,{message:'Password updated. Sign in with your new password.'});
+    }
     if(b.action==='signup'){
       const email=String(b.email||'').trim().toLowerCase();
       if(!['ghorab.khashayar@gmail.com','abasimahenaz@gmail.com'].includes(email))fail(403,'Registration is restricted to the two household email addresses.');
@@ -77,7 +91,7 @@ export default async function handler(req,res){
     }
     if(b.action==='login'){
       if(!label(b.email,254)||!label(b.password,256))fail(400,'Enter your email and password.');
-      const s=await upstream('/auth/v1/token?grant_type=password',{method:'POST',body:{email:b.email,password:b.password}});
+      const s=await upstream('/auth/v1/token?grant_type=password',{method:'POST',body:{email:b.email.trim().toLowerCase(),password:b.password}});
       const person=await membership(s.access_token);setSession(res,s);return send(200,{person});
     }
     if(b.action==='logout'){
