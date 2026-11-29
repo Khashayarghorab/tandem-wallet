@@ -116,6 +116,45 @@ function entryForm(draft=null,image=null,note='',receiptId=null,payer=who,existi
   if(edit&&n.kind){n.kind.value=existing.kind;n.kind.onchange();}
   bindSave(async(f,v)=>{const kind=v.get('kind')||'expense',expense=kind==='expense';const b={id,kind,date:v.get('date'),person:v.get('person'),description:v.get('description').trim(),cents:cents(v.get('amount')),category:expense?v.get('category'):null,subcategory:expense?v.get('subcategory'):null,owner:expense?v.get('owner'):null};if(!b.description)throw Error('Enter a description.');await write(edit?'update':'entry',b);month=b.date.slice(0,7);},edit?'Transaction updated.':'Saved to your wallet.');
 }
+async function idFor(base,key){
+  const h=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(base+':'+key)));
+  const x=Array.from(h.slice(0,16),v=>v.toString(16).padStart(2,'0')).join('');
+  return [x.slice(0,8),x.slice(8,12),'4'+x.slice(13,16),'8'+x.slice(17,20),x.slice(20)].join('-');
+}
+function receiptForm(draft,image,receiptId,payer){
+  modal('Review receipt',`<form id="form" class="form">${image?`<img class="receiptPreview" alt="Receipt under review" src="${image}">`:''}<div class="receiptNote">${esc(draft.note||'Check each item, then save.')}</div><div class="pair">${field('Date',`<input name="date" type="date" min="1900-01-01" max="2199-12-31" required value="${esc(draft.date)}">`)}${field('Recorded payer',select('person',people))}</div><div id="items" class="items"></div><button type="button" id="addItem">${icon('plus')}Add item</button><div class="itemtotal" id="itemTotal"></div>${errorBox}<button class="primary" type="submit" id="saveItems">Save expenses</button></form>`);
+  const f=el('form'),box=el('items');f.elements.person.value=payer||people[0];
+  const total=()=>{const rows=[...box.children];const sum=rows.reduce((s,r)=>{const v=Number(r.querySelector('[name=amount]').value);return s+(v>0?Math.round(v*100):0);},0);el('itemTotal').textContent=`${rows.length} item${rows.length===1?'':'s'} · total ${cash(sum)}`+(draft.fx?` (receipt: ${draft.fx.currency} ${(draft.fx.original/100).toFixed(2)})`:'');el('saveItems').textContent=rows.length>1?`Save ${rows.length} expenses`:'Save expense';};
+  function addRow(it={},key=crypto.randomUUID()){
+    const d=document.createElement('div');d.className='itemrow';d.dataset.key=key;
+    d.innerHTML=`<div class="itemhead"><input name="description" maxlength="120" required aria-label="Item description" value="${esc(it.description)}"><button type="button" class="iconbtn" data-remove aria-label="Remove item" title="Remove item">${icon('trash')}</button></div><div class="itemgrid">${field('Amount (CAD)',`<input name="amount" type="number" min=".01" step=".01" max="99999999.99" inputmode="decimal" required value="${it.cents?(it.cents/100).toFixed(2):''}">`)}${field(it.owner?'Whose budget?':'<span class="over">Check budget</span>',select('owner',['Shared',...people]))}${field('Category','<select name="category" required></select>')}${field('Subcategory','<select name="subcategory" required></select>')}</div>${it.note?`<div class="small">${esc(it.note)}</div>`:''}`;
+    box.append(d);
+    const q=n=>d.querySelector(`[name=${n}]`);
+    const subs=v=>{const a=data.catalog.filter(r=>r.category===q('category').value).map(r=>r.subcategory);q('subcategory').innerHTML=opts(a);if(a.includes(v))q('subcategory').value=v;};
+    const cats=(v,s)=>{const a=keys().filter(c=>people.every(p=>c!==p+'’s expenses'||p===q('owner').value));q('category').innerHTML=(a.includes(v)?'':'<option value="">Choose category</option>')+opts(a);if(a.includes(v))q('category').value=v;subs(s);};
+    q('owner').value=it.owner||'Shared';cats(it.category,it.subcategory);
+    q('category').onchange=()=>subs();
+    q('owner').onchange=()=>cats(q('owner').value==='Shared'?'Groceries':q('owner').value+'’s expenses');
+    q('amount').oninput=total;
+    d.querySelector('[data-remove]').onclick=()=>{d.remove();total();};
+  }
+  (draft.items||[]).forEach((it,i)=>addRow(it,String(i)));
+  el('addItem').onclick=()=>{addRow({owner:'Shared',category:'Groceries'});total();};
+  total();
+  bindSave(async(f,v)=>{
+    const rows=[...box.children];if(!rows.length)throw Error('Add at least one item.');
+    const date=v.get('date'),person=v.get('person');
+    const list=[];
+    for(const r of rows){
+      const q=n=>r.querySelector(`[name=${n}]`),description=q('description').value.trim();
+      if(!description)throw Error('Enter a description for each item.');
+      if(!q('category').value||!q('subcategory').value)throw Error('Choose a category for each item.');
+      list.push({id:/^\d+$/.test(r.dataset.key)?await idFor(receiptId,r.dataset.key):r.dataset.key,kind:'expense',date,person,description,cents:cents(q('amount').value),owner:q('owner').value,category:q('category').value,subcategory:q('subcategory').value});
+    }
+    for(const b of list)await write('entry',b);
+    month=date.slice(0,7);
+  },'Receipt saved to your wallet.');
+}
 function removeForm(r){
   modal('Delete transaction?',`<form id="form" class="form"><p><b>${esc(r.description)}</b> · ${dateLabel(r.date)} · ${cash(r.cents)}</p><p class="muted">This removes it from the wallet for both of you. You can’t undo this.</p>${errorBox}<div class="pair"><button type="button" data-action="close">Cancel</button><button class="primary danger" type="submit">Delete</button></div></form>`);
   bindSave(async()=>write('remove',{id:r.id}),'Transaction deleted.');
@@ -140,7 +179,7 @@ async function readPhoto(file){
 }
 function scanForm(){
   const ai=!demo&&cfg.ai;
-  modal('Scan a receipt',`<form id="scanForm" class="form"><p class="muted">${ai?'Clear receipts save automatically. You’ll review mixed purchases and uncertain details.':'Choose a receipt photo and review it alongside your entry. Automatic reading requires a connected AI provider.'} Tandem stores the expense details only.</p>${field('Recorded payer',select('payer',people))}${field('Receipt photo','<input name="photo" type="file" accept="image/*" required>')}${errorBox}<button type="submit" class="primary">${icon('scan')}${ai?'Scan & save clear receipts':'Open for manual review'}</button></form>`);
+  modal('Scan a receipt',`<form id="scanForm" class="form"><p class="muted">${ai?'Each item becomes its own expense with a budget and category. Clear receipts save automatically; otherwise you review the items first.':'Choose a receipt photo and review it alongside your entry. Automatic reading requires a connected AI provider.'} Tandem stores the expense details only.</p>${field('Recorded payer',select('payer',people))}${field('Receipt photo','<input name="photo" type="file" accept="image/*" required>')}${errorBox}<button type="submit" class="primary">${icon('scan')}${ai?'Scan & save clear receipts':'Open for manual review'}</button></form>`);
   const f=el('scanForm');f.elements.payer.value=who||people[0];
   f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector('button');b.disabled=true;b.textContent='Opening photo…';let img;
     try{img=await readPhoto(f.elements.photo.files[0]);if(f!==el('scanForm')||!el('dialog').open)return;const payer=f.elements.payer.value;
@@ -151,10 +190,12 @@ function scanForm(){
       if(ai){b.textContent='Reading receipt…';try{draft=await api('receipt',{image:img});note=draft.note||'Check the suggested fields and choose whose budget to use.';}catch(x){note=x.message+' You can enter the details below.';}}
       if(f!==el('scanForm')||!el('dialog').open)return;
       if(draft.autoSave){
-        await write('entry',{id:receiptId,kind:'expense',person:payer,owner:draft.owner,date:draft.date,description:draft.description,category:draft.category,subcategory:draft.subcategory,cents:cents(draft.amount)});
-        month=draft.date.slice(0,7);tips=null;el('dialog').close();await refresh();toast(draft.description+' · '+cash(cents(draft.amount))+' recorded in '+draft.owner);return;
+        for(const [i,it] of draft.items.entries())await write('entry',{id:await idFor(receiptId,String(i)),kind:'expense',person:payer,owner:it.owner,date:draft.date,description:it.description,category:it.category,subcategory:it.subcategory,cents:it.cents});
+        const sum=draft.items.reduce((s,it)=>s+it.cents,0),n=draft.items.length;
+        month=draft.date.slice(0,7);tips=null;el('dialog').close();await refresh();toast(`${n} expense${n===1?'':'s'} recorded from ${draft.merchant||'the receipt'} · ${cash(sum)}`);return;
       }
-      entryForm(draft,img,note,receiptId,payer);
+      if(draft.items?.length){receiptForm(draft,img,receiptId,payer);return;}
+      entryForm({},img,note,receiptId,payer);
     }catch(x){if(el('formError'))el('formError').textContent=x.message;b.disabled=false;b.textContent='Try another photo';}};
 }
 document.addEventListener('click',async e=>{
