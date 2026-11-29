@@ -41,12 +41,27 @@ test('Cloud state and AI require a session; foreign origins are denied',async t=
   assert.equal((await call({action:'receipt',image:'data'})).statusCode,401);
   assert.equal((await call({action:'entry',...item},{origin:'https://elsewhere.test'})).statusCode,403);
 });
-test('Receipt AI generates only a draft and blanks uncertain currency/date/category',async t=>{
+test('Receipt AI splits items, spreads tax and blanks unknown categories',async t=>{
   process.env.OPENAI_API_KEY='test-only';
   const urls=[];
-  t.mock.method(globalThis,'fetch',async url=>{urls.push(url);return Response.json({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify({description:'Shop',amount:'20.00',currency:'USD',date:'2026-02-31',category:'Unknown',subcategory:'Unknown',note:''})}]}]});});
+  t.mock.method(globalThis,'fetch',async url=>{urls.push(url);return Response.json({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify({merchant:'Shop',date:'2026-11-20',currency:'CAD',subtotal:'15.00',tax:'1.50',total:'16.50',clear:true,note:'',items:[{raw:'ORG OIL',name:'Organic olive oil',amount:'10.00',category:'Groceries',subcategory:'Food',owner:'Shared',note:''},{raw:'TOWEL',name:'Paper towels',amount:'5.00',category:'Groceries',subcategory:'Household supplies',owner:'Shared',note:''}]})}]}]});});
+  const catalog=[{category:'Groceries',subcategory:'Food'},{category:'Groceries',subcategory:'Household supplies'}];
+  const r=await receipt('data:image/jpeg;base64,AAAA',catalog);
+  assert.deepEqual(r.items.map(i=>i.cents),[1100,550]);assert.equal(r.items[0].description,'Shop · Organic olive oil');assert.equal(r.autoSave,true);
+  assert.deepEqual(urls,['https://api.openai.com/v1/responses']);
+});
+test('Foreign receipts are converted to CAD and opened for review',async t=>{
+  process.env.OPENAI_API_KEY='test-only';
+  const urls=[];
+  t.mock.method(globalThis,'fetch',async url=>{urls.push(url);
+    if(url.includes('frankfurter'))return Response.json({date:'2025-12-11',rates:{CAD:1.4}});
+    return Response.json({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify({merchant:'Costco',date:'2025-12-11',currency:'USD',subtotal:'20.00',tax:'0.00',total:'20.00',clear:true,note:'',items:[{raw:'A',name:'Almond butter',amount:'10.00',category:'Unknown',subcategory:'Unknown',owner:'Shared',note:''},{raw:'B',name:'Socks',amount:'10.00',category:'Groceries',subcategory:'Food',owner:'Unknown',note:''}]})}]}]});});
   const r=await receipt('data:image/jpeg;base64,AAAA',[{category:'Groceries',subcategory:'Food'}]);
-  assert.equal(r.amount,'');assert.equal(r.date,'');assert.equal(r.category,'');assert.match(r.note,/CAD/);assert.deepEqual(urls,['https://api.openai.com/v1/responses']);
+  assert.deepEqual(r.items.map(i=>i.cents),[1400,1400]);assert.equal(r.items[0].category,'');assert.equal(r.items[1].owner,'');
+  assert.equal(r.autoSave,false);assert.match(r.note,/USD 20\.00/);assert.ok(urls.some(u=>u.includes('2025-12-11?base=USD')));
+  t.mock.method(globalThis,'fetch',async url=>url.includes('frankfurter')?new Response('',{status:500}):Response.json({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify({merchant:'X',date:'2025-02-31',currency:'USD',subtotal:'',tax:'',total:'',clear:true,note:'',items:[{raw:'A',name:'Thing',amount:'5.00',category:'Groceries',subcategory:'Food',owner:'Shared',note:''}]})}]}]}));
+  const s=await receipt('data:image/jpeg;base64,AAAA',[{category:'Groceries',subcategory:'Food'}]);
+  assert.equal(s.items[0].cents,null);assert.equal(s.date,'');assert.match(s.note,/CAD/);assert.equal(s.autoSave,false);
 });
 test('Advice sends aggregates without merchant descriptions or receipt photos',async t=>{
   process.env.OPENAI_API_KEY='test-only';
