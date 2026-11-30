@@ -15,7 +15,8 @@ async function ask(instructions, content, schema, name, maxTokens=750){
 }
 const obj=properties=>({type:'object',additionalProperties:false,properties,required:Object.keys(properties)});
 const str={type:'string'};
-const money=s=>typeof s==='string'&&/^\d{1,8}(\.\d{1,2})?$/.test(s.trim())?Math.round(Number(s.trim())*100):null;
+// Accepts "24.99", "$24.99", "USD 24.99" or "1,024.99"; anything else is treated as unreadable.
+const money=s=>{const v=String(s??'').replace(/[A-Za-z$€£¥\s]/g,'').replace(/,(?=\d{3}(\D|$))/g,'');return /^\d{1,8}(\.\d{1,2})?$/.test(v)?Math.round(Number(v)*100)||null:null;};
 // Spread tax, fees or discounts over the items so they add up to the paid total.
 export function allocate(list,total){
   const sum=list.reduce((a,x)=>a+x,0);
@@ -36,11 +37,11 @@ async function cadRate(currency,date){
   }catch{return null;}
 }
 const RECEIPT_RULES=`Read this purchase receipt and split it into its purchased items.
-Return merchant as a short store name (for example "Costco"), date in ISO format, currency as an ISO code (CAD, USD, ...) or "unknown", and subtotal, tax and total exactly as printed (total = final amount paid). Use empty strings for unreadable values.
+Return merchant as a short store name (for example "Costco"), date in ISO format, currency as an ISO code (CAD, USD, ...) or "unknown", and subtotal, tax and total as plain numbers without currency symbols, e.g. "58.46" (total = final amount paid). Use empty strings for unreadable values.
 List every purchased line item in items, in receipt order:
 - raw: the item text as printed.
 - name: a clear, short, human-readable product name. Expand abbreviations and codes, e.g. "ORG OLIVE OIL 2PK 491052" -> "Organic olive oil, 2-pack". Drop item numbers.
-- amount: the line price as printed. If a discount or coupon line belongs to an item, subtract it from that item; never list discounts, tax, subtotal, total, payment or change as items.
+- amount: the line price as a plain number without currency symbols, e.g. "24.99". If a discount or coupon line belongs to an item, subtract it from that item; never list discounts, tax, subtotal, total, payment or change as items.
 - category and subcategory: the best matching pair from the catalog.
 - owner: "Shared" for household purchases (food, groceries, cleaning and paper products, household supplies, kitchen items, utilities, rent). Use "Mahnaz" or "Khashayar" only when the item is clearly for that one person and the receipt makes this explicit; then pick that person's category. Use "Unknown" when the item looks personal (clothing, personal care, hobbies, health) but it is not clear for whom. Never decide from the card, cashier or member name.
 - note: empty, or a few words when the item text is unclear.
@@ -60,22 +61,24 @@ export async function receipt(image,catalog){
     const personal=['Mahnaz','Khashayar'].find(p=>it.category===p+'’s expenses');
     const owner=ok&&personal?personal:['Shared','Mahnaz','Khashayar'].includes(it.owner)?it.owner:'';
     return {description:(merchant&&name?merchant+' · '+name:name||merchant).slice(0,120),cents:money(it.amount),category:ok?it.category:'',subcategory:ok?it.subcategory:'',owner,note:String(it.note||'').trim().slice(0,160)};
-  }).filter(it=>it.description&&it.cents);
+  }).filter(it=>it.description);
   const notes=[];
   const modelNote=String(r.note||'').trim();
   if(modelNote)notes.push(modelNote);
   if(!date)notes.push('Check the date.');
-  if(items.length){
+  if(items.some(i=>!i.cents))notes.push('Some prices could not be read. Enter them below.');
+  else if(items.length){
     const a=allocate(items.map(i=>i.cents),money(r.total));
     if(!a.matched)notes.push('The item prices do not add up to the receipt total. Check each amount.');
     items.forEach((it,i)=>it.cents=a.cents[i]);
-  }else notes.push('No items could be read. Enter the details below.');
+  }
+  if(!items.length)notes.push('No items could be read. Enter the details below.');
   const currency=String(r.currency||'').trim().toUpperCase();
   let fx=null;
   if(items.length&&currency!=='CAD'){
     const rate=/^[A-Z]{3}$/.test(currency)?await cadRate(currency,date):null;
-    const original=items.reduce((s,i)=>s+i.cents,0);
-    if(rate){
+    const original=items.reduce((s,i)=>s+(i.cents||0),0);
+    if(rate&&items.every(i=>i.cents)){
       const conv=allocate(items.map(i=>Math.max(1,Math.round(i.cents*rate.rate))),Math.round(original*rate.rate));
       items.forEach((it,i)=>it.cents=conv.cents[i]);
       fx={currency,rate:rate.rate,date:rate.date,original};
