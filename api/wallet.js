@@ -7,6 +7,7 @@ const cookies=req=>Object.fromEntries((req.headers.cookie||'').split(';').map(s=
 async function upstream(path,{token,method='GET',body,headers={}}={}){
   const r=await fetch(process.env.SUPABASE_URL.replace(/\/$/,'')+path,{method,headers:{apikey:process.env.SUPABASE_PUBLISHABLE_KEY,...(token?{Authorization:'Bearer '+token}:{}),'Content-Type':'application/json',...headers},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(15000)});
   if(!r.ok){
+    if(r.status===403&&path.startsWith('/rest/')) fail(403,'The database does not allow this change yet. Run db/receipts.sql once in the Supabase SQL editor, then try again.');
     if(r.status===401||r.status===403) fail(401,'Sign in again to continue.');
     if(r.status===429) fail(429,'Too many requests. Try again shortly.');
     if(path.startsWith('/auth/')&&r.status===400) fail(401,'Check your sign-in details and try again.');
