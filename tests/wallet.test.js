@@ -126,5 +126,17 @@ test('A database permission error does not sign the user out',async t=>{
   process.env.SUPABASE_PUBLISHABLE_KEY='sample';process.env.SUPABASE_URL='https://example.test';
   t.mock.method(globalThis,'fetch',async(url,o={})=>url.includes('wallet_members')?Response.json([{person:'Mahnaz'}]):new Response('{"code":"42501"}',{status:403}));
   const res=await call({action:'remove',id:'2d5a8412-4467-4a72-8e2b-a159ef01ccca'},{cookie:'tw_access=t'});
-  assert.equal(res.statusCode,403);assert.match(res.value.error,/receipts\.sql/);
+  assert.equal(res.statusCode,403);assert.match(res.value.error,/update\.sql/);
+});
+test('Receipt AI gets the note, rules and past choices, and fills gaps from history',async t=>{
+  process.env.OPENAI_API_KEY='test-only';
+  let sent;
+  t.mock.method(globalThis,'fetch',async(url,o)=>{sent=JSON.parse(o.body);return Response.json({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify({merchant:'Costco',date:'2026-11-20',currency:'CAD',subtotal:'',tax:'',total:'12.00',clear:true,note:'',items:[{raw:'KIRKLAND COFFEE',name:'Coffee beans',amount:'12.00',category:'Unknown',subcategory:'',owner:'Unknown',note:''}]})}]}]});});
+  const catalog=[{category:'Groceries',subcategory:'Food'},{category:'Dining',subcategory:'Coffee'}];
+  const history=[{description:'Costco · Coffee beans',category:'Dining',subcategory:'Coffee',owner:'Khashayar'},{description:'Coffee beans',category:'Groceries',subcategory:'Food',owner:'Shared'}];
+  const r=await receipt('data:image/jpeg;base64,AAAA',catalog,{hint:'Coffee is for Khashayar',rules:'Milk -> Groceries / Food',history});
+  const text=sent.input[0].content.filter(c=>c.type==='input_text').map(c=>c.text).join('\n');
+  assert.match(text,/HOUSEHOLD RULES:\nMilk/);assert.match(text,/NOTE FOR THIS RECEIPT:\nCoffee is for Khashayar/);
+  assert.match(text,/Coffee beans -> Dining \/ Coffee \/ Khashayar/);assert.doesNotMatch(text,/Groceries \/ Food \/ Shared/);
+  assert.equal(r.items[0].category,'Dining');assert.equal(r.items[0].owner,'Khashayar');
 });
