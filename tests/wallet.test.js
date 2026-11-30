@@ -216,6 +216,6 @@ test('History gives 12 budget months of income, spending and categories',async t
   const res=await call({action:'history',month:'2026-12'},{cookie:'tw_access=t'});
   assert.equal(res.statusCode,200);assert.equal(res.value.months.length,12);
   assert.equal(res.value.months[0].period,'2026-01');
-  assert.deepEqual(res.value.months.at(-1),{period:'2026-12',income:5000,spent:1000,byCategory:{Groceries:1000}});
+  assert.deepEqual(res.value.months.at(-1),{period:'2026-12',income:5000,spent:1000,byCategory:{Groceries:1000},byOwner:{Shared:0,Mahnaz:0,Khashayar:0}});
   assert.equal(res.value.months[0].byCategory.Dining,300);
 });
