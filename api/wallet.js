@@ -1,4 +1,4 @@
-import { validMonth, validDate, people } from '../public/model.js';
+import { validMonth, validDate, people, periodRange, addMonths } from '../public/model.js';
 import { receipt, insights } from '../server/ai.js';
 
 const fail=(status,message)=>{throw Object.assign(Error(message),{status});};
@@ -45,8 +45,8 @@ async function allRows(name,query,token){
 const catalogFor=token=>allRows('categories','select=category,subcategory&order=category,subcategory',token);
 async function state(month,token){
   if(!validMonth(month)) fail(400,'Choose a valid month.');
-  const d=new Date(month+'-01T12:00Z');d.setUTCMonth(d.getUTCMonth()+1);
-  const [rows,limits,catalog]=await Promise.all([allRows('entries','select=*&kind=in.(income,expense)&date=gte.'+month+'-01&date=lt.'+d.toISOString().slice(0,10)+'&order=date.desc,id.asc',token),allRows('limits','select=*&month=eq.'+month+'&order=level,category',token),catalogFor(token)]);
+  const {from,end}=periodRange(month);
+  const [rows,limits,catalog]=await Promise.all([allRows('entries','select=*&kind=in.(income,expense)&date=gte.'+from+'&date=lt.'+end+'&order=date.desc,id.asc',token),allRows('limits','select=*&month=eq.'+month+'&order=level,category',token),catalogFor(token)]);
   return {rows,limits,catalog};
 }
 const label=(v,n=64)=>typeof v==='string'&&v.trim().length>0&&v.length<=n;
@@ -144,8 +144,7 @@ export default async function handler(req,res){
     }
     if(b.action==='insights'){
       if(!validMonth(b.month))fail(400,'Choose a valid month.');
-      const d=new Date(b.month+'-01T12:00Z');d.setUTCMonth(d.getUTCMonth()-3);
-      const [s,previous]=await Promise.all([state(b.month,token),allRows('entries','select=date,kind,person,owner,category,subcategory,cents&kind=in.(income,expense)&date=gte.'+d.toISOString().slice(0,10)+'&date=lt.'+b.month+'-01&order=date.asc,id.asc',token)]);
+      const [s,previous]=await Promise.all([state(b.month,token),allRows('entries','select=date,kind,person,owner,category,subcategory,cents&kind=in.(income,expense)&date=gte.'+periodRange(addMonths(b.month,-3)).from+'&date=lt.'+periodRange(b.month).from+'&order=date.asc,id.asc',token)]);
       return send(200,await insights(s.rows,s.limits,b.month,{previous}));
     }
     if(b.action==='nearby'){
