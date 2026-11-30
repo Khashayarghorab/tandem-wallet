@@ -198,3 +198,24 @@ test('Default limits apply to every month unless a month has its own',async t=>{
   await call({action:'state',month:'2026-12'},{cookie:'tw_access=t'});
   assert.ok(calls.some(c=>c.url.includes('month=in.(2026-12,0000-01)')));
 });
+test('Category trends are grouped by budget month',async t=>{
+  process.env.SUPABASE_PUBLISHABLE_KEY='sample';process.env.SUPABASE_URL='https://example.test';
+  const urls=[];
+  t.mock.method(globalThis,'fetch',async url=>{urls.push(url);
+    if(url.includes('wallet_members'))return Response.json([{person:'Mahnaz'}]);
+    return Response.json([{date:'2026-11-26',category:'Groceries',subcategory:'Food',owner:'Shared',cents:1000},{date:'2026-11-30',category:'Groceries',subcategory:'Food',owner:'Shared',cents:500},{date:'2026-11-20',category:'Groceries',subcategory:'Food',owner:'Shared',cents:700}]);});
+  const res=await call({action:'trends',month:'2026-12'},{cookie:'tw_access=t'});
+  assert.equal(res.statusCode,200);
+  assert.deepEqual(res.value.months,['2026-07','2026-08','2026-09','2026-10','2026-11','2026-12']);
+  assert.deepEqual(res.value.rows.map(r=>[r.period,r.cents]).sort(),[['2026-11',700],['2026-12',1500]]);
+  assert.ok(urls.some(u=>u.includes('date=gte.2026-06-25&date=lt.2026-12-25')));
+});
+test('History gives 12 budget months of income, spending and categories',async t=>{
+  process.env.SUPABASE_PUBLISHABLE_KEY='sample';process.env.SUPABASE_URL='https://example.test';
+  t.mock.method(globalThis,'fetch',async url=>Response.json(url.includes('wallet_members')?[{person:'Mahnaz'}]:[{date:'2026-11-26',kind:'expense',category:'Groceries',cents:1000},{date:'2026-11-26',kind:'income',category:null,cents:5000},{date:'2026-01-10',kind:'expense',category:'Dining',cents:300}]));
+  const res=await call({action:'history',month:'2026-12'},{cookie:'tw_access=t'});
+  assert.equal(res.statusCode,200);assert.equal(res.value.months.length,12);
+  assert.equal(res.value.months[0].period,'2026-01');
+  assert.deepEqual(res.value.months.at(-1),{period:'2026-12',income:5000,spent:1000,byCategory:{Groceries:1000}});
+  assert.equal(res.value.months[0].byCategory.Dining,300);
+});
