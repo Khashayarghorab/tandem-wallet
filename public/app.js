@@ -430,7 +430,7 @@ async function idFor(base,key){
   return [x.slice(0,8),x.slice(8,12),'4'+x.slice(13,16),'8'+x.slice(17,20),x.slice(20)].join('-');
 }
 function receiptForm(draft,image,receiptId,payer,existing=null){
-  modal(existing?'Edit receipt':draft.statement?'Review statement':'Review receipt',`<form id="form" class="form">${image?`<img class="receiptPreview" alt="Receipt under review" src="${image}">`:''}<div class="receiptNote">${esc(draft.note||'Check each item, then save.')}</div><div class="pair">${draft.statement?'':field('Date',`<input name="date" type="date" min="1900-01-01" max="2199-12-31" required value="${esc(draft.date)}">`)}${field('Recorded payer',select('person',people))}</div><div id="items" class="items"></div><button type="button" id="addItem">${icon('plus')}Add item</button><div class="itemtotal" id="itemTotal"></div>${errorBox}<button class="primary" type="submit" id="saveItems">Save expenses</button></form>`);
+  modal(existing?'Edit receipt':draft.statement?'Review statement':'Review receipt',`<form id="form" class="form" novalidate>${image?`<img class="receiptPreview" alt="Receipt under review" src="${image}">`:''}<div class="receiptNote">${esc(draft.note||'Check each item, then save.')}</div><div class="pair">${draft.statement?'':field('Date',`<input name="date" type="date" min="1900-01-01" max="2199-12-31" required value="${esc(draft.date)}">`)}${field('Recorded payer',select('person',people))}</div><div id="items" class="items"></div><button type="button" id="addItem">${icon('plus')}Add item</button><div class="itemtotal" id="itemTotal"></div>${errorBox}<button class="primary" type="submit" id="saveItems">Save expenses</button></form>`);
   const f=el('form'),box=el('items');f.elements.person.value=payer||people[0];
   let confirmed=false;
   const total=()=>{const rows=[...box.children];const sum=rows.reduce((s,r)=>{const v=Number(r.querySelector('[name=amount]').value);return s+(v>0?Math.round(v*100):0);},0);el('itemTotal').textContent=`${rows.length} item${rows.length===1?'':'s'} · total ${cash(sum)}`+(draft.fx?` (receipt: ${draft.fx.currency} ${(draft.fx.original/100).toFixed(2)})`:'');el('saveItems').textContent=rows.length>1?`Save ${rows.length} expenses`:'Save expense';};
@@ -454,13 +454,18 @@ function receiptForm(draft,image,receiptId,payer,existing=null){
     const rows=[...box.children];if(!rows.length)throw Error('Add at least one item.');
     const person=v.get('person');
     const list=[];
-    for(const r of rows){
-      const q=n=>r.querySelector(`[name=${n}]`),description=q('description').value.trim();
-      if(!description)throw Error('Enter a description for each item.');
-      if(!q('category').value||!q('subcategory').value)throw Error('Choose a category for each item.');
+    rows.forEach(r=>r.classList.remove('bad'));
+    // Explain exactly which item needs attention instead of letting the browser block Save silently.
+    const bad=(r,msg)=>{r.classList.add('bad');r.scrollIntoView({block:'center',behavior:'smooth'});throw Error(msg);};
+    if(!draft.statement&&!v.get('date'))throw Error('Enter the receipt date at the top.');
+    for(const [i,r] of rows.entries()){
+      const q=n=>r.querySelector(`[name=${n}]`),description=q('description').value.trim(),label=`Item ${i+1}${description?` (${description.replace(/^.*? · /,'')})`:''}`;
+      if(!description)bad(r,`${label}: enter a name.`);
+      let amount;try{amount=cents(q('amount').value);}catch{bad(r,`${label}: enter the amount in CAD.`);}
+      if(!q('category').value||!q('subcategory').value)bad(r,`${label}: choose a category.`);
       const date=draft.statement?q('date').value:v.get('date');
-      if(!date)throw Error('Enter a date for each item.');
-      list.push({id:/^\d+$/.test(r.dataset.key)?await idFor(receiptId,r.dataset.key):r.dataset.key,kind:'expense',date,person,description,cents:cents(q('amount').value),owner:q('owner').value,category:q('category').value,subcategory:q('subcategory').value,...(draft.statement?{}:{receipt:receiptId})});
+      if(!date)bad(r,`${label}: enter the date.`);
+      list.push({id:/^\d+$/.test(r.dataset.key)?await idFor(receiptId,r.dataset.key):r.dataset.key,kind:'expense',date,person,description,cents:amount,owner:q('owner').value,category:q('category').value,subcategory:q('subcategory').value,...(draft.statement?{}:{receipt:receiptId})});
     }
     if(!confirmed){const d=await duplicates(list);if(d.length){confirmed=true;throw Error(dupMessage(d));}}
     const known=new Set((existing||[]).map(r=>r.id));

@@ -86,3 +86,4 @@ nav{overflow-x:auto;scrollbar-width:none}nav::-webkit-scrollbar{display:none}
 .rtables{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:20px}
 label.inline{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}label.inline select{width:auto}
 .steps{margin:0;padding-left:18px;line-height:1.7}
+.itemrow.bad{border-color:#ad624a;background:#fbefe9;box-shadow:0 0 0 2px #ad624a33}
