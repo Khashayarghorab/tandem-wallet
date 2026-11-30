@@ -57,3 +57,9 @@ button.hcol:hover,button.hcol.cur{background:#eef2ea}
 .hlabels{display:grid;grid-template-columns:repeat(12,1fr);gap:4px;margin:4px 0 0 46px;font-size:11px;color:#66756b;text-align:center}
 .hlabels .cur{font-weight:700;color:#1b4639}
 .tableview{margin-top:14px;font-size:14px}.tableview summary{cursor:pointer;font-weight:600;color:#325b47}
+.coach{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin:4px 0 18px}
+.coachcard{border-radius:14px;padding:14px 16px;background:#edf4ea;border:1px solid #d5e4cf}
+.coachcard.warn{background:#fbf0e8;border-color:#efd3c0}
+.coachcard.me{box-shadow:0 0 0 2px #244d40 inset}
+.coachname{font-size:13px;font-weight:700;color:#1b4639;letter-spacing:.2px}
+.coachcard p{margin:6px 0 0;font-size:15px;line-height:1.45;color:#22302a}

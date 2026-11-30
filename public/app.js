@@ -123,7 +123,7 @@ function render(){
   const s=summary(data.rows,data.limits);
   const add=btn('scan','Scan receipt','scan')+btn('add','Add transaction','plus','primary');
   let view='';
-  if(page==='Overview')view=heading('Wallet overview',add)+`<div class="kpis">${card('Income left this month',s.net,'Income minus household spending','wallet','dark')}${card('Pooled income',s.income,'From both partners','income')}${card('Total spending',s.spent,'Shared and personal expenses','expense')}</div><div class="grid"><section class="panel">${panelTitle('Spending breakdown','By expense category')}${pie(s)}</section><section class="panel">${panelTitle('Budget pulse','Monthly spending against your limits',btn('budgets','Manage','','textbtn'))}${ownerMeters(s)}</section></div><section class="panel">${panelTitle('Recent transactions','',btn('transactions','View all','','textbtn'))}${table(data.rows,5)}</section><section class="panel">${panelTitle('Last 12 months','Income, spending and categories for each budget month. Click a month to open it.')}<div id="histview"><p class="empty">Loading history…</p></div></section>${members(s)}`;
+  if(page==='Overview')view=heading('Wallet overview',add)+coach(s)+`<div class="kpis">${card('Income left this month',s.net,'Income minus household spending','wallet','dark')}${card('Pooled income',s.income,'From both partners','income')}${card('Total spending',s.spent,'Shared and personal expenses','expense')}</div><div class="grid"><section class="panel">${panelTitle('Spending breakdown','By expense category')}${pie(s)}</section><section class="panel">${panelTitle('Budget pulse','Monthly spending against your limits',btn('budgets','Manage','','textbtn'))}${ownerMeters(s)}</section></div><section class="panel">${panelTitle('Recent transactions','',btn('transactions','View all','','textbtn'))}${table(data.rows,5)}</section><section class="panel">${panelTitle('Last 12 months','Income, spending and categories for each budget month. Click a month to open it.')}<div id="histview"><p class="empty">Loading history…</p></div></section>${members(s)}`;
   if(page==='Transactions')view=heading('Transactions',add)+`<section class="panel"><div class="toolrow"><input type="search" id="query" aria-label="Search transactions" placeholder="Search transactions" value="${esc(search)}"><select aria-label="Filter by transaction type" id="filter">${opts(['All','Expense','Income'])}</select></div><div id="entries"></div></section>${members(s)}`;
   if(page==='Budgets')view=heading('Monthly budgets',btn('category','Add category','plus')+btn('limit','Set a limit','wallet','primary'))+`<div class="grid"><section class="panel">${panelTitle('Shared & personal','Each expense uses one of these three budgets.')}${ownerMeters(s)}</section><section class="panel">${panelTitle('Category limits','Category limits track the same spending by purpose.')}${data.limits.filter(l=>l.level==='category').map(l=>meter(l.category,s.byCategory[l.category]||0,l.cents,l.isDefault)).join('')||'<p class="empty">Set a category limit for this month.</p>'}</section></div><section class="panel">${panelTitle('Expense categories')}${keys().map(c=>`<div class="insight"><b>${esc(c)}</b><div class="small">${data.catalog.filter(r=>r.category===c).map(r=>esc(r.subcategory)).join(' · ')}</div></div>`).join('')}</section>`;
   if(page==='Categories')view=heading('Categories','')+`<p class="muted">Spending by category for ${esc(monthName())}, compared with your usual (average of the 3 months before).</p><div id="catview" class="catgrid"><p class="empty">Loading categories…</p></div>`;
@@ -193,6 +193,31 @@ function drawCategories(t){
     return `<article class="catcard"><div class="cathead"><div><h3>${esc(name)}</h3><p class="small">${spent?Math.round(now/spent*100):0}% of spending this month</p></div><div class="big">${cash(now)}</div></div>${limit}${change}${spark}${subs?`<div class="subs">${subs}</div>`:''}${who}<button class="textbtn" data-action="catTx" data-cat="${esc(name)}">View transactions</button></article>`;
   }).join('');
 }
+// A short, data-based tip for each partner, shown at the top of the Overview.
+function coachTips(s,today=localDate()){
+  const {from,end}=periodRange(month),live=today>=from&&today<end;
+  const days=Math.round((Date.parse(end)-Date.parse(from))/864e5),elapsed=live?Math.round((Date.parse(today)-Date.parse(from))/864e5)+1:days,left=days-elapsed,pace=elapsed/days;
+  const lim=(level,c)=>data.limits.find(l=>l.level===level&&l.category===c)?.cents||0;
+  const risky=data.limits.filter(l=>l.level==='category').map(l=>({c:l.category,spent:s.byCategory[l.category]||0,cents:l.cents})).map(x=>({...x,use:x.spent/x.cents})).sort((a,b)=>(b.use-pace)-(a.use-pace));
+  const shared=i=>{
+    const x=risky[i]||risky[0];if(!x)return '';
+    if(x.spent>x.cents)return ` Shared ${x.c} is ${cash(x.spent-x.cents)} over its ${cash(x.cents)} limit, so let's keep it light there until the 25th.`;
+    if(live&&x.use>pace+.1)return ` Shared ${x.c} is moving fast: ${cash(x.spent)} of ${cash(x.cents)} already. A small plan for the next few days will help.`;
+    return live?` Shared ${x.c} looks good too (${cash(x.spent)} of ${cash(x.cents)}).`:'';
+  };
+  return people.map((p,i)=>{
+    const spent=s.byOwner[p]||0,cap=lim('owner',p);let text,tone='good';
+    if(!cap)text=live?`${p}, you have spent ${cash(spent)} from your own budget this month. Set a personal limit in Budgets so I can help you stay on track.`:`${p}, you spent ${cash(spent)} from your own budget this month.`;
+    else if(!live){const d=cap-spent;tone=d>=0?'good':'warn';text=d>=0?`${p}, you finished this month ${cash(d)} under your ${cash(cap)} budget. Well done, that is real progress!`:`${p}, this month ended ${cash(-d)} over your ${cash(cap)} budget. A fresh month is a fresh start. You can do it!`;}
+    else if(spent>cap){tone='warn';text=`${p}, you are ${cash(spent-cap)} over your ${cash(cap)} budget with ${left} day${left===1?'':'s'} left. Try a few no-spend days; every day without spending helps.`;}
+    else if(spent===0)text=`${p}, you have not used your ${cash(cap)} budget yet. Great control! Save it for something that really matters to you.`;
+    else{const daily=left>0?Math.floor((cap-spent)/left):cap-spent;const use=spent/cap;
+      if(use>pace+.15){tone='warn';text=`${p}, you have used ${Math.round(use*100)}% of your ${cash(cap)} budget, but only ${Math.round(pace*100)}% of the month is gone. Slow down a little: about ${cash(daily,false)} a day keeps you on track.`;}
+      else text=`${p}, nice work! You have ${cash(cap-spent)} left from your ${cash(cap)} budget for ${left} day${left===1?'':'s'}. That is about ${cash(daily,false)} a day. Keep going!`;}
+    return {person:p,tone,text:text+shared(i)};
+  });
+}
+function coach(s){if(demo)return '';return `<section class="coach" aria-label="Personal tips">${coachTips(s).map(t=>`<article class="coachcard ${t.tone}${t.person===who?' me':''}"><span class="coachname">${t.tone==='warn'?'⚠️':'💪'} For ${esc(t.person)}</span><p>${esc(t.text)}</p></article>`).join('')}</section>`;}
 function members(s){return `<section class="panel gap">${panelTitle('Income by earner','Both partners’ earnings go into the same household total.')}<div class="pair">${people.map(p=>`<div class="memberCard"><h3>${p}</h3><div class="line"><span>Income</span><b>${cash(s.members[p].income)}</b></div></div>`).join('')}</div></section>`;}
 function drawEntries(){el('entries').innerHTML=table(data.rows.filter(r=>(filter==='All'||r.kind===filter.toLowerCase())&&[r.description,r.category,r.subcategory,r.person,r.owner].filter(Boolean).join(' ').toLowerCase().includes(search.toLowerCase())));}
 function navigate(p){if(!navs.includes(p))return;page=p;history.replaceState(null,'','#'+p.toLowerCase());render();window.scrollTo(0,0);}
