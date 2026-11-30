@@ -16,7 +16,24 @@ async function ask(instructions, content, schema, name, maxTokens=750){
 const obj=properties=>({type:'object',additionalProperties:false,properties,required:Object.keys(properties)});
 const str={type:'string'};
 // Accepts "24.99", "$24.99", "USD 24.99" or "1,024.99"; anything else is treated as unreadable.
-const money=s=>{const v=String(s??'').replace(/[A-Za-z$€£¥\s]/g,'').replace(/,(?=\d{3}(\D|$))/g,'');return /^\d{1,8}(\.\d{1,2})?$/.test(v)?Math.round(Number(v)*100)||null:null;};
+// Signed version: "-2.00", "2.00-", "(2.00)" and "-$2.00" are negative (discount lines).
+const signedMoney=s=>{const raw=String(s??'').trim();const neg=/^\(.*\)$|-|−/.test(raw);const v=raw.replace(/[A-Za-z$€£¥\s()+\-−]/g,'').replace(/,(?=\d{3}(\D|$))/g,'');if(!/^\d{1,8}(\.\d{1,2})?$/.test(v))return null;const c=Math.round(Number(v)*100);return c?(neg?-c:c):null;};
+const money=s=>{const c=signedMoney(s);return c>0?c:null;};
+const DISCOUNT=/discount|coupon|savings|saving|instant|rebate|markdown|promo|\btpd\b|\boff\b/i;
+// Folds discount lines into the item printed just above them, so each saved expense is net of its discount.
+export function mergeDiscounts(items){
+  const out=[];let loose=0;
+  for(const it of items){
+    if(it.cents!==null&&it.cents<0){
+      const prev=out[out.length-1];
+      if(prev&&prev.cents>-it.cents){prev.cents+=it.cents;prev.note=((prev.note?prev.note+' · ':'')+'includes '+(-it.cents/100).toFixed(2)+' discount').slice(0,160);}
+      else loose+=it.cents;
+      continue;
+    }
+    out.push(it);
+  }
+  return {items:out,loose};
+}
 // Spread tax, fees or discounts over the items so they add up to the paid total.
 export function allocate(list,total){
   const sum=list.reduce((a,x)=>a+x,0);
@@ -41,7 +58,7 @@ Return merchant as a short store name (for example "Costco"), date in ISO format
 List every purchased line item in items, in receipt order:
 - raw: the item text as printed.
 - name: a clear, short, human-readable product name. Expand abbreviations and codes, e.g. "ORG OLIVE OIL 2PK 491052" -> "Organic olive oil, 2-pack". Drop item numbers.
-- amount: the line price as a plain number without currency symbols, e.g. "24.99". If a discount or coupon line belongs to an item, subtract it from that item; never list discounts, tax, subtotal, total, payment or change as items.
+- amount: the line price as a plain number without currency symbols, e.g. "24.99". If a discount, coupon or instant-savings line (e.g. "TPD") belongs to an item, subtract it from that item's amount. Never list discounts, tax, subtotal, total, payment or change as separate items.
 - category and subcategory: the best matching pair from the catalog.
 - owner: "Shared" for household purchases (food, groceries, cleaning and paper products, household supplies, kitchen items, utilities, rent). Use "Mahnaz" or "Khashayar" only when the item is clearly for that one person and the receipt makes this explicit; then pick that person's category. Use "Unknown" when the item looks personal (clothing, personal care, hobbies, health) but it is not clear for whom. Never decide from the card, cashier or member name.
 - note: empty, or a few words when the item text is unclear.
@@ -55,13 +72,21 @@ export async function receipt(image,catalog){
   const date=validDate(r.date)?r.date:'';
   const merchant=String(r.merchant||'').trim().slice(0,40);
   const known=(c,s)=>catalog.some(x=>x.category===c&&x.subcategory===s);
-  const items=(Array.isArray(r.items)?r.items:[]).slice(0,40).map(it=>{
+  let items=(Array.isArray(r.items)?r.items:[]).slice(0,60).map(it=>{
     const name=String(it.name||it.raw||'').trim().slice(0,90);
     const ok=known(it.category,it.subcategory);
     const personal=['Mahnaz','Khashayar'].find(p=>it.category===p+'’s expenses');
     const owner=ok&&personal?personal:['Shared','Mahnaz','Khashayar'].includes(it.owner)?it.owner:'';
-    return {description:(merchant&&name?merchant+' · '+name:name||merchant).slice(0,120),cents:money(it.amount),category:ok?it.category:'',subcategory:ok?it.subcategory:'',owner,note:String(it.note||'').trim().slice(0,160)};
+    let amount=signedMoney(it.amount);
+    if(amount>0&&DISCOUNT.test(String(it.raw||'')+' '+String(it.name||'')))amount=-amount;
+    return {description:(merchant&&name?merchant+' · '+name:name||merchant).slice(0,120),cents:amount,category:ok?it.category:'',subcategory:ok?it.subcategory:'',owner,note:String(it.note||'').trim().slice(0,160)};
   }).filter(it=>it.description);
+  const merged=mergeDiscounts(items);
+  items=merged.items.slice(0,40);
+  if(merged.loose&&items.length&&items.every(i=>i.cents)){
+    const sum=items.reduce((s,i)=>s+i.cents,0),spread=allocate(items.map(i=>i.cents),sum+merged.loose);
+    if(spread.matched)items.forEach((it,i)=>it.cents=spread.cents[i]);
+  }
   const notes=[];
   const modelNote=String(r.note||'').trim();
   if(modelNote)notes.push(modelNote);
