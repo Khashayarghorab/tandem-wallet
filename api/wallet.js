@@ -148,6 +148,14 @@ export default async function handler(req,res){
       const [s,previous]=await Promise.all([state(b.month,token),allRows('entries','select=date,kind,person,owner,category,subcategory,cents&kind=in.(income,expense)&date=gte.'+periodRange(addMonths(b.month,-3)).from+'&date=lt.'+periodRange(b.month).from+'&order=date.asc,id.asc',token)]);
       return send(200,await insights(s.rows,s.limits,b.month,{previous}));
     }
+    if(b.action==='history'){
+      if(!validMonth(b.month))fail(400,'Choose a valid month.');
+      const months=Array.from({length:12},(_,i)=>addMonths(b.month,i-11));
+      const rows=await allRows('entries','select=date,kind,category,cents&kind=in.(income,expense)&date=gte.'+periodRange(months[0]).from+'&date=lt.'+periodRange(b.month).end+'&order=date.asc,id.asc',token);
+      const by=Object.fromEntries(months.map(m=>[m,{period:m,income:0,spent:0,byCategory:{}}]));
+      for(const r of rows){const p=by[periodOf(r.date)];if(!p)continue;const c=Number(r.cents);if(r.kind==='income')p.income+=c;else{p.spent+=c;p.byCategory[r.category]=(p.byCategory[r.category]||0)+c;}}
+      return send(200,{months:months.map(m=>by[m])});
+    }
     if(b.action==='trends'){
       if(!validMonth(b.month))fail(400,'Choose a valid month.');
       const months=Array.from({length:6},(_,i)=>addMonths(b.month,i-5));
