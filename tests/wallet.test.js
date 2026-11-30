@@ -122,3 +122,9 @@ test('Discount lines are subtracted from the item above them',async t=>{
   assert.match(r.items[0].note,/3\.00 discount/);
   assert.equal(r.autoSave,true);
 });
+test('A database permission error does not sign the user out',async t=>{
+  process.env.SUPABASE_PUBLISHABLE_KEY='sample';process.env.SUPABASE_URL='https://example.test';
+  t.mock.method(globalThis,'fetch',async(url,o={})=>url.includes('wallet_members')?Response.json([{person:'Mahnaz'}]):new Response('{"code":"42501"}',{status:403}));
+  const res=await call({action:'remove',id:'2d5a8412-4467-4a72-8e2b-a159ef01ccca'},{cookie:'tw_access=t'});
+  assert.equal(res.statusCode,403);assert.match(res.value.error,/receipts\.sql/);
+});
