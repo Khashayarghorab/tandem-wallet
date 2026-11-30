@@ -405,7 +405,7 @@ const select=(name,choices)=>`<select name="${name}" required>${opts(choices)}</
 const errorBox='<div class="error" id="formError" role="alert"></div>';
 function bindSave(cb,message='Saved to your wallet.'){
   const f=el('form');f.onsubmit=async e=>{e.preventDefault();const button=f.querySelector('[type=submit]');if(button.disabled)return;button.disabled=true;el('formError').textContent='';
-    try{await cb(f,new FormData(f));tips=null;el('dialog').close();await refresh();toast(message);}
+    try{await cb(f,new FormData(f));tips=null;el('dialog').close();await refresh();toast(typeof message==='function'?message():message);}
     catch(x){if(el('dialog').open&&el('formError'))el('formError').textContent=x.message;else toast(x.message);}finally{button.disabled=false;}};
 }
 function entryForm(draft=null,image=null,note='',receiptId=null,payer=who,existing=null){
@@ -430,9 +430,9 @@ async function idFor(base,key){
   return [x.slice(0,8),x.slice(8,12),'4'+x.slice(13,16),'8'+x.slice(17,20),x.slice(20)].join('-');
 }
 function receiptForm(draft,image,receiptId,payer,existing=null){
-  modal(existing?'Edit receipt':draft.statement?'Review statement':'Review receipt',`<form id="form" class="form" novalidate>${image?`<img class="receiptPreview" alt="Receipt under review" src="${image}">`:''}<div class="receiptNote">${esc(draft.note||'Check each item, then save.')}</div><div class="pair">${draft.statement?'':field('Date',`<input name="date" type="date" min="1900-01-01" max="2199-12-31" required value="${esc(draft.date)}">`)}${field('Recorded payer',select('person',people))}</div><div id="items" class="items"></div><button type="button" id="addItem">${icon('plus')}Add item</button><div class="itemtotal" id="itemTotal"></div>${errorBox}<button class="primary" type="submit" id="saveItems">Save expenses</button></form>`);
+  modal(existing?'Edit receipt':draft.statement?'Review statement':'Review receipt',`<form id="form" class="form" novalidate>${image?`<img class="receiptPreview" alt="Receipt under review" src="${image}">`:''}<div class="receiptNote">${esc(draft.note||'Check each item, then save.')}</div><div class="pair">${draft.statement?'':field('Date',`<input name="date" type="date" min="1900-01-01" max="2199-12-31" required value="${esc(draft.date)}">`)}${field('Recorded payer',select('person',people))}</div>${draft.statement?'':'<div id="dateWarn" class="datewarn" hidden></div>'}<div id="items" class="items"></div><button type="button" id="addItem">${icon('plus')}Add item</button><div class="itemtotal" id="itemTotal"></div>${errorBox}<button class="primary" type="submit" id="saveItems">Save expenses</button></form>`);
   const f=el('form'),box=el('items');f.elements.person.value=payer||people[0];
-  let confirmed=false;
+  let confirmed=false,savedNote='';
   const total=()=>{const rows=[...box.children];const sum=rows.reduce((s,r)=>{const v=Number(r.querySelector('[name=amount]').value);return s+(v>0?Math.round(v*100):0);},0);el('itemTotal').textContent=`${rows.length} item${rows.length===1?'':'s'} · total ${cash(sum)}`+(draft.fx?` (receipt: ${draft.fx.currency} ${(draft.fx.original/100).toFixed(2)})`:'');el('saveItems').textContent=rows.length>1?`Save ${rows.length} expenses`:'Save expense';};
   function addRow(it={},key=crypto.randomUUID()){
     const d=document.createElement('div');d.className='itemrow';d.dataset.key=key;
@@ -448,6 +448,12 @@ function receiptForm(draft,image,receiptId,payer,existing=null){
     d.querySelector('[data-remove]').onclick=()=>{d.remove();total();};
   }
   (draft.items||[]).forEach((it,i)=>addRow(it,it.id||String(i)));
+  // Items are saved in the budget month of the receipt date. Warn when that is not this month or last month.
+  const checkDate=()=>{const w=el('dateWarn');if(!w)return;const v=f.elements.date.value,today=localDate();
+    const far=v&&(v>today||(new Date(today)-new Date(v))/864e5>45);w.hidden=!far;
+    if(far)w.innerHTML=`<b>Check the date.</b> ${v>today?'This date is in the future.':`This receipt is from ${dateLabel(v)}, ${v.slice(0,4)}.`} The items will go to the <b>${esc(periodLabel(periodOf(v)))}</b> budget month, not this month. <button type="button" id="useToday">Use today’s date</button>`;
+    const u=el('useToday');if(u)u.onclick=()=>{f.elements.date.value=today;checkDate();};};
+  if(!draft.statement){f.elements.date.oninput=checkDate;checkDate();}
   el('addItem').onclick=()=>{addRow({owner:'Shared',category:'Groceries',date:draft.date});total();};
   total();
   bindSave(async(f,v)=>{
@@ -472,7 +478,8 @@ function receiptForm(draft,image,receiptId,payer,existing=null){
     for(const b of list)await write(known.has(b.id)?'update':'entry',b);
     for(const id of known)if(!list.some(b=>b.id===id))await write('remove',{id});
     month=periodOf(list.map(b=>b.date).sort().pop());
-  },existing?'Receipt updated.':draft.statement?`${list.length} transactions saved.`:'Receipt saved to your wallet.');
+    if(month!==periodOf(localDate()))savedNote=` It is in the ${periodLabel(month)} budget month.`;
+  },()=>(existing?'Receipt updated.':draft.statement?`${list.length} transactions saved.`:'Receipt saved to your wallet.')+savedNote);
 }
 function removeReceiptForm(rows){
   const total=rows.reduce((s,r)=>s+r.cents,0);
@@ -515,6 +522,8 @@ function scanForm(){
       if(ai){b.textContent='Reading receipt…';try{draft=await api('receipt',{image:img,hint:f.elements.hint.value});note=draft.note||'Check the suggested fields and choose whose budget to use.';}catch(x){note=x.message+' You can enter the details below.';}}
       if(f!==el('scanForm')||!el('dialog').open)return;
       let dupNote='';
+      // Never save an old or future receipt without review: it would land in another budget month.
+      if(draft.autoSave&&draft.date&&(draft.date>localDate()||(new Date(localDate())-new Date(draft.date))/864e5>45))draft.autoSave=false;
       if(draft.autoSave){
         const list=[];for(const [i,it] of draft.items.entries())list.push({id:await idFor(receiptId,String(i)),kind:'expense',person:payer,owner:it.owner,date:draft.date,description:it.description,category:it.category,subcategory:it.subcategory,cents:it.cents,receipt:receiptId});
         const dup=await duplicates(list);

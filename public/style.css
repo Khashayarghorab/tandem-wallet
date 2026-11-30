@@ -87,3 +87,4 @@ nav{overflow-x:auto;scrollbar-width:none}nav::-webkit-scrollbar{display:none}
 label.inline{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}label.inline select{width:auto}
 .steps{margin:0;padding-left:18px;line-height:1.7}
 .itemrow.bad{border-color:#ad624a;background:#fbefe9;box-shadow:0 0 0 2px #ad624a33}
+.datewarn{border:1px solid #d9a441;background:#fff6e0;border-radius:10px;padding:10px 12px;font-size:.9rem;line-height:1.4}.datewarn button{margin-top:8px;display:block}
