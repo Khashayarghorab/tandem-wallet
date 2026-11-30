@@ -56,7 +56,7 @@ async function cadRate(currency,date){
 const RECEIPT_RULES=`The image is either a store receipt or a screenshot of a bank or credit card transaction list (statement). Set document to "receipt" or "statement".
 For a STATEMENT: list every transaction line exactly once (a transaction shown both in the list and in an opened detail panel is listed once). For each line: name = a clean merchant name with the city if shown (e.g. "H-Mart, Toronto", "Presto transit, Dundas station", "Sobeys, Richmond Hill"); date = that line's own date in ISO format, taken from the date heading above it; amount = the amount without any minus sign or currency symbol; type = "purchase" for spending, "refund" for credits or returns, "payment" for card payments or transfers; category and subcategory from the merchant type (grocery store -> Groceries / Food, transit -> Transport / Transit). Set merchant to the card or bank name, date to the newest transaction date, and subtotal, tax and total to empty strings. Never copy card or account numbers.
 For a RECEIPT: read it and split it into its purchased items, with each item's date equal to the receipt date and type "purchase".
-Return merchant as a short store name (for example "Costco"), date in ISO format, currency as an ISO code (CAD, USD, ...) or "unknown", and subtotal, tax and total as plain numbers without currency symbols, e.g. "58.46" (total = final amount paid). Use empty strings for unreadable values.
+Return merchant as a short store name (for example "Costco"), date in ISO format, currency as an ISO code: use CAD unless the document clearly prints another currency (a code like USD, or a symbol like US$, €, £). A plain $ means CAD. Never guess the currency from the store address or city. For a card statement always use CAD, and subtotal, tax and total as plain numbers without currency symbols, e.g. "58.46" (total = final amount paid). Use empty strings for unreadable values.
 List every purchased line item in items, in receipt order:
 - raw: the item text as printed.
 - name: a clear, short, human-readable product name. Expand abbreviations and codes, e.g. "ORG OLIVE OIL 2PK 491052" -> "Organic olive oil, 2-pack". Drop item numbers.
@@ -136,7 +136,9 @@ export async function receipt(image,catalog,{hint='',rules='',history=[]}={}){
     items.forEach((it,i)=>it.cents=a.cents[i]);
   }
   if(!items.length)notes.push('No items could be read. Enter the details below.');
-  const currency=String(r.currency||'').trim().toUpperCase();
+  // Default to CAD: a plain $ or an unclear currency is CAD, and card statements are always charged in CAD.
+  let currency=String(r.currency||'').trim().toUpperCase();
+  if(statement||!/^[A-Z]{3}$/.test(currency)||currency==='UNKNOWN')currency='CAD';
   let fx=null;
   if(items.length&&currency!=='CAD'){
     const rate=/^[A-Z]{3}$/.test(currency)?await cadRate(currency,date):null;
@@ -146,7 +148,7 @@ export async function receipt(image,catalog,{hint='',rules='',history=[]}={}){
       items.forEach((it,i)=>it.cents=conv.cents[i]);
       fx={currency,rate:rate.rate,date:rate.date,original};
       notes.push(`Changed from ${currency} ${(original/100).toFixed(2)} to CAD at ${rate.rate} (${rate.date} rate). Your card statement may differ a little.`);
-    }else{items.forEach(it=>it.cents=null);notes.push(`The receipt is in ${currency&&currency!=='UNKNOWN'?currency:'an unclear currency'}. Enter each amount in CAD.`);}
+    }else{items.forEach(it=>it.cents=null);notes.push(`The receipt is in ${currency}. Enter each amount in CAD.`);}
   }
   if(items.some(i=>!i.owner))notes.push('Choose whose budget for items marked "Check budget".');
   if(guessed)notes.push(`${guessed} item${guessed===1?' was':'s were'} put in ${fallback.category} / ${fallback.subcategory} because the category was not clear. Please check ${guessed===1?'it':'them'}.`);
