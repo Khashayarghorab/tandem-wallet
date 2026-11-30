@@ -63,3 +63,8 @@ button.hcol:hover,button.hcol.cur{background:#eef2ea}
 .coachcard.me{box-shadow:0 0 0 2px #244d40 inset}
 .coachname{font-size:13px;font-weight:700;color:#1b4639;letter-spacing:.2px}
 .coachcard p{margin:6px 0 0;font-size:15px;line-height:1.45;color:#22302a}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:12px 0 16px}
+.stat{background:var(--paper);border:1px solid #e3e8df;border-radius:14px;padding:12px 14px;display:grid;gap:2px}
+.stat span{font-size:13px;color:#55665a;font-weight:600}.stat b{font-size:21px;font-variant-numeric:tabular-nums}.stat small{font-size:12px;color:#66756b}
+#histview .panel{margin-bottom:16px}
+.table .dot{display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--swatch);margin-right:6px;vertical-align:middle}
