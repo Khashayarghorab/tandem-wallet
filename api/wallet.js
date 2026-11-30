@@ -142,7 +142,17 @@ export default async function handler(req,res){
       const [catalog,rules,history]=await Promise.all([catalogFor(token),getRules(token),upstream(table('entries','select=description,category,subcategory,owner&kind=eq.expense&order=date.desc,id.asc&limit=400'),{token}).catch(()=>[])]);
       return send(200,await receipt(b.image,catalog,{hint,rules,history}));
     }
-    if(b.action==='insights'){const s=await state(b.month,token);return send(200,await insights(s.rows,s.limits,b.month));}
+    if(b.action==='insights'){
+      if(!validMonth(b.month))fail(400,'Choose a valid month.');
+      const d=new Date(b.month+'-01T12:00Z');d.setUTCMonth(d.getUTCMonth()-3);
+      const [s,previous]=await Promise.all([state(b.month,token),allRows('entries','select=date,kind,person,owner,category,subcategory,cents&kind=in.(income,expense)&date=gte.'+d.toISOString().slice(0,10)+'&date=lt.'+b.month+'-01&order=date.asc,id.asc',token)]);
+      return send(200,await insights(s.rows,s.limits,b.month,{previous}));
+    }
+    if(b.action==='nearby'){
+      if(!validDate(b.from)||!validDate(b.to)||b.from>b.to)fail(400,'Check the dates.');
+      const rows=await upstream(table('entries','select=id,date,description,cents,receipt&kind=eq.expense&date=gte.'+b.from+'&date=lte.'+b.to+'&order=date.asc,id.asc&limit=1000'),{token});
+      return send(200,{rows});
+    }
     fail(400,'Unknown action.');
   }catch(e){send(e.status||500,{error:e.status?e.message:'The request could not be completed. Try again.'});}
 }
