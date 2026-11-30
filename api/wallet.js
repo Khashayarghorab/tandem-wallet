@@ -50,13 +50,16 @@ async function state(month,token){
 }
 const label=(v,n=64)=>typeof v==='string'&&v.trim().length>0&&v.length<=n;
 const amount=v=>Number.isSafeInteger(v)&&v>0&&v<=9999999999;
+const UUID=/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 export function entryFields(b){
   if(!/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(b.id)||!validDate(b.date)||!['income','expense'].includes(b.kind)||!people.includes(b.person)||!amount(b.cents)||!label(b.description,120)) fail(400,'Check the date, amount, person and description.');
   const {id,date,kind,person,cents}=b;
   const expense=kind==='expense';
   if(expense&&(!label(b.category)||!label(b.subcategory)||!['Shared',...people].includes(b.owner))) fail(400,'Choose who the expense is for and its category.');
   if(expense&&people.some(p=>b.category===p+'’s expenses'&&b.owner!==p)) fail(400,'The personal category must match the expense owner.');
-  return {id,date,kind,person,cents,description:b.description.trim(),owner:expense?b.owner:null,category:expense?b.category:null,subcategory:expense?b.subcategory:null};
+  const receipt=b.receipt==null||b.receipt===''?null:String(b.receipt);
+  if(receipt&&(!expense||!UUID.test(receipt))) fail(400,'Check the receipt link.');
+  return {id,date,kind,person,cents,description:b.description.trim(),owner:expense?b.owner:null,category:expense?b.category:null,subcategory:expense?b.subcategory:null,...(receipt?{receipt}:{})};
 }
 export default async function handler(req,res){
   res.setHeader('Cache-Control','no-store');
@@ -111,8 +114,9 @@ export default async function handler(req,res){
       return send(200,{});
     }
     if(b.action==='remove'){
-      if(!/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(String(b.id)))fail(400,'Choose a transaction to delete.');
-      const rows=await upstream(table('entries','id=eq.'+b.id),{method:'DELETE',token,headers:{Prefer:'return=representation'}});
+      const byReceipt=b.receipt!=null;
+      if(!UUID.test(String(byReceipt?b.receipt:b.id)))fail(400,'Choose a transaction to delete.');
+      const rows=await upstream(table('entries',(byReceipt?'receipt=eq.'+b.receipt:'id=eq.'+b.id)),{method:'DELETE',token,headers:{Prefer:'return=representation'}});
       if(!rows?.length)fail(404,'This transaction no longer exists. Refresh the wallet.');
       return send(200,{});
     }
