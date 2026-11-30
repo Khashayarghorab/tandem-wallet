@@ -47,7 +47,7 @@ function demoDB(){
   const d=sample(periodOf(localDate()));localStorage.setItem(demoKey,JSON.stringify(d));return d;
 }
 async function refresh(first=false){
-  trendCache={};
+  trendCache={};histCache={};
   const ticket=++rev;
   let next;
   if(demo){const d=demoDB();next={catalog:d.catalog,rows:d.rows.filter(r=>inPeriod(r.date,month)),limits:mergeLimits(d.limits,month)};}
@@ -123,7 +123,7 @@ function render(){
   const s=summary(data.rows,data.limits);
   const add=btn('scan','Scan receipt','scan')+btn('add','Add transaction','plus','primary');
   let view='';
-  if(page==='Overview')view=heading('Wallet overview',add)+`<div class="kpis">${card('Income left this month',s.net,'Income minus household spending','wallet','dark')}${card('Pooled income',s.income,'From both partners','income')}${card('Total spending',s.spent,'Shared and personal expenses','expense')}</div><div class="grid"><section class="panel">${panelTitle('Spending breakdown','By expense category')}${pie(s)}</section><section class="panel">${panelTitle('Budget pulse','Monthly spending against your limits',btn('budgets','Manage','','textbtn'))}${ownerMeters(s)}</section></div><section class="panel">${panelTitle('Recent transactions','',btn('transactions','View all','','textbtn'))}${table(data.rows,5)}</section>${members(s)}`;
+  if(page==='Overview')view=heading('Wallet overview',add)+`<div class="kpis">${card('Income left this month',s.net,'Income minus household spending','wallet','dark')}${card('Pooled income',s.income,'From both partners','income')}${card('Total spending',s.spent,'Shared and personal expenses','expense')}</div><div class="grid"><section class="panel">${panelTitle('Spending breakdown','By expense category')}${pie(s)}</section><section class="panel">${panelTitle('Budget pulse','Monthly spending against your limits',btn('budgets','Manage','','textbtn'))}${ownerMeters(s)}</section></div><section class="panel">${panelTitle('Recent transactions','',btn('transactions','View all','','textbtn'))}${table(data.rows,5)}</section><section class="panel">${panelTitle('Last 12 months','Income, spending and categories for each budget month. Click a month to open it.')}<div id="histview"><p class="empty">Loading history…</p></div></section>${members(s)}`;
   if(page==='Transactions')view=heading('Transactions',add)+`<section class="panel"><div class="toolrow"><input type="search" id="query" aria-label="Search transactions" placeholder="Search transactions" value="${esc(search)}"><select aria-label="Filter by transaction type" id="filter">${opts(['All','Expense','Income'])}</select></div><div id="entries"></div></section>${members(s)}`;
   if(page==='Budgets')view=heading('Monthly budgets',btn('category','Add category','plus')+btn('limit','Set a limit','wallet','primary'))+`<div class="grid"><section class="panel">${panelTitle('Shared & personal','Each expense uses one of these three budgets.')}${ownerMeters(s)}</section><section class="panel">${panelTitle('Category limits','Category limits track the same spending by purpose.')}${data.limits.filter(l=>l.level==='category').map(l=>meter(l.category,s.byCategory[l.category]||0,l.cents,l.isDefault)).join('')||'<p class="empty">Set a category limit for this month.</p>'}</section></div><section class="panel">${panelTitle('Expense categories')}${keys().map(c=>`<div class="insight"><b>${esc(c)}</b><div class="small">${data.catalog.filter(r=>r.category===c).map(r=>esc(r.subcategory)).join(' · ')}</div></div>`).join('')}</section>`;
   if(page==='Categories')view=heading('Categories','')+`<p class="muted">Spending by category for ${esc(monthName())}, compared with your usual (average of the 3 months before).</p><div id="catview" class="catgrid"><p class="empty">Loading categories…</p></div>`;
@@ -131,9 +131,36 @@ function render(){
   if(page==='Insights')view=heading('Spending insights','')+`<section class="panel listpanel">${panelTitle('Monthly snapshot',esc(monthName()))}${ownerMeters(s)}<p class="muted">Combined income ${cash(s.income)} · Spending ${cash(s.spent)} · Net ${cash(s.net)}</p></section><section class="panel">${panelTitle('Budget advice','Generate suggestions from this month’s totals and limits.')}<p class="muted">${demo?'You’re viewing sample data. AI advice is available in the connected wallet.':cfg.ai?'Only monthly amounts, budget names and limits are sent to the AI provider.':'Add the AI provider key to enable suggestions.'}</p>${!demo&&cfg.ai?`<button class="primary" data-action="advise" ${busyAI||!data.rows.length?'disabled':''}>${icon('spark')}${busyAI?'Generating…':'Generate advice'}</button>`:''}<div aria-live="polite">${(tips||[]).map(t=>`<div class="insight">${esc(t)}</div>`).join('')}</div></section>`;
   el('app').innerHTML=view;
   el('month').onchange=async e=>{if(!validMonth(e.target.value))return;const before=month;month=e.target.value;tips=null;try{await refresh();}catch(x){month=before;render();toast(x.message);}};
+  if(page==='Overview'){const forMonth=month;loadHistory().then(h=>{if(page==='Overview'&&month===forMonth&&el('histview'))el('histview').innerHTML=drawHistory(h);}).catch(x=>{if(el('histview'))el('histview').innerHTML=`<p class="empty">${esc(x.message)}</p>`;});}
   if(page==='Categories'){const forMonth=month;loadTrends().then(t=>{if(page==='Categories'&&month===forMonth&&el('catview'))el('catview').innerHTML=drawCategories(t);}).catch(x=>{if(el('catview'))el('catview').innerHTML=`<p class="empty">${esc(x.message)}</p>`;});}
   if(page==='Settings')el('dupToggle').onchange=e=>{try{localStorage.setItem(dupKey,e.target.checked?'on':'off');}catch{}toast(e.target.checked?'Duplicate check is on.':'Duplicate check is off.');};
   if(page==='Transactions'){el('filter').value=filter;el('query').oninput=e=>{search=e.target.value;drawEntries();};el('filter').onchange=e=>{filter=e.target.value;drawEntries();};drawEntries();}
+}
+let histCache={};
+async function loadHistory(){
+  if(histCache[month])return histCache[month];
+  let out;
+  if(demo){const months=Array.from({length:12},(_,i)=>addMonths(month,i-11));const by=Object.fromEntries(months.map(m=>[m,{period:m,income:0,spent:0,byCategory:{}}]));for(const r of demoDB().rows){const p=by[periodOf(r.date)];if(!p)continue;if(r.kind==='income')p.income+=r.cents;else if(r.kind==='expense'){p.spent+=r.cents;p.byCategory[r.category]=(p.byCategory[r.category]||0)+r.cents;}}out={months:months.map(m=>by[m])};}
+  else out=await api('history',{month});
+  return histCache[month]=out;
+}
+// Validated categorical palette (fixed order); everything past slot 6 folds into "Other".
+const SERIES=['#257de0','#f47230','#00b894','#f2a600','#ee7fac','#008a17'],OTHER='#9aa39b',REST='\u0000rest';
+const roundMax=v=>{const step=Math.pow(10,Math.floor(Math.log10(Math.max(v,1))));return Math.ceil(v/step/2)*step*2;};
+function plotGrid(max){return [1,.5,0].map(f=>`<div class="hgrid" style="top:${(1-f)*100}%"><b>${cash(max*f,false)}</b></div>`).join('');}
+function drawHistory(h){
+  const ms=h.months;
+  if(!ms.some(m=>m.income||m.spent))return '<p class="empty">No history yet.</p>';
+  const labels=`<div class="hlabels">${ms.map(m=>`<span class="${m.period===month?'cur':''}">${shortMonth(m.period)}</span>`).join('')}</div>`;
+  const max1=roundMax(Math.max(...ms.flatMap(m=>[m.income,m.spent])));
+  const c1=`<h3 class="chartTitle">Income vs spending</h3><div class="legend2"><span><i style="--c:${SERIES[0]}"></i>Income</span><span><i style="--c:${SERIES[1]}"></i>Spending</span></div><div class="hplot">${plotGrid(max1)}<div class="hcols">${ms.map(m=>{const net=m.income-m.spent;return `<button class="hcol ${m.period===month?'cur':''}" data-action="gotoMonth" data-month="${m.period}" title="${esc(periodLabel(m.period))}\nIncome ${cash(m.income)}\nSpending ${cash(m.spent)}\nNet ${net<0?'−':''}${cash(Math.abs(net))}" aria-label="${esc(periodLabel(m.period))}: income ${cash(m.income)}, spending ${cash(m.spent)}"><i class="hbar" style="--c:${SERIES[0]};height:${m.income/max1*100}%"></i><i class="hbar" style="--c:${SERIES[1]};height:${m.spent/max1*100}%"></i></button>`;}).join('')}</div></div>${labels}`;
+  const totals={};for(const m of ms)for(const [c,v] of Object.entries(m.byCategory))totals[c]=(totals[c]||0)+v;
+  const ranked=Object.entries(totals).sort((a,b)=>b[1]-a[1]).map(([c])=>c),top=ranked.slice(0,SERIES.length),hasOther=ranked.length>top.length;
+  const colorOf=c=>top.includes(c)?SERIES[top.indexOf(c)]:OTHER;
+  const max2=roundMax(Math.max(...ms.map(m=>m.spent)));
+  const c2=`<h3 class="chartTitle">Spending by category</h3><div class="legend2">${top.map(c=>`<span><i style="--c:${colorOf(c)}"></i>${esc(c)}</span>`).join('')}${hasOther?`<span><i style="--c:${OTHER}"></i>All other categories</span>`:''}</div><div class="hplot">${plotGrid(max2)}<div class="hcols">${ms.map(m=>{const segs=top.map(c=>[c,m.byCategory[c]||0]);if(hasOther)segs.push([REST,Object.entries(m.byCategory).filter(([c])=>!top.includes(c)).reduce((a,[,v])=>a+v,0)]);const shown=segs.filter(([,v])=>v>0);return `<button class="hcol ${m.period===month?'cur':''}" data-action="gotoMonth" data-month="${m.period}" title="${esc(periodLabel(m.period))} · ${cash(m.spent)}\n${shown.map(([c,v])=>`${esc(c===REST?'All other categories':c)}: ${cash(v)}`).join('\n')}" aria-label="${esc(periodLabel(m.period))}: spending ${cash(m.spent)}"><span class="hstack" style="height:${m.spent/max2*100}%">${shown.map(([c,v])=>`<i style="--c:${colorOf(c)};flex:${v} 1 0"></i>`).join('')}</span></button>`;}).join('')}</div></div>${labels}`;
+  const tableView=`<details class="tableview"><summary>Show as a table</summary><div class="scroll"><table class="table"><thead><tr><th>Month</th><th>Income</th><th>Spending</th><th>Net</th>${top.map(c=>`<th>${esc(c)}</th>`).join('')}${hasOther?'<th>All other categories</th>':''}</tr></thead><tbody>${ms.slice().reverse().map(m=>{const net=m.income-m.spent;return `<tr><td>${esc(periodLabel(m.period))}</td><td>${cash(m.income)}</td><td>${cash(m.spent)}</td><td class="${net<0?'up':'down'}">${net<0?'−':''}${cash(Math.abs(net))}</td>${top.map(c=>`<td>${cash(m.byCategory[c]||0)}</td>`).join('')}${hasOther?`<td>${cash(Object.entries(m.byCategory).filter(([c])=>!top.includes(c)).reduce((a,[,v])=>a+v,0))}</td>`:''}</tr>`;}).join('')}</tbody></table></div></details>`;
+  return `<div class="hcharts"><div>${c1}</div><div>${c2}</div></div>${tableView}`;
 }
 let trendCache={};
 async function loadTrends(){
@@ -310,6 +337,7 @@ document.addEventListener('click',async e=>{
     case 'limit':limitForm();break;
     case 'category':categoryForm();break;
     case 'transactions':navigate('Transactions');break;
+    case 'gotoMonth':month=b.dataset.month;tips=null;await refresh();window.scrollTo(0,0);break;
     case 'catTx':search=b.dataset.cat;filter='Expense';navigate('Transactions');break;
     case 'budgets':navigate('Budgets');break;
     case 'saveRules':{const text=el('rulesText').value.trim();const out=await api('rules',{rules:text});data.rules=out.rules;toast('Receipt rules saved.');break;}

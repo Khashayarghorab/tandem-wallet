@@ -39,3 +39,21 @@ textarea{font:inherit;width:100%;border:1px solid #cdd5c9;border-radius:9px;padd
 .subrow .track{margin:0}
 .up{color:#ad624a}.down{color:#3d7a52}
 .catcard .textbtn{justify-self:start;padding-left:0}
+.hcharts{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:24px}
+.chartTitle{margin:6px 0 2px;font-size:15px}
+.legend2{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;margin:4px 0 10px;color:#3d4b42}
+.legend2 span{display:inline-flex;align-items:center;gap:6px}
+.legend2 i{width:10px;height:10px;border-radius:3px;background:var(--c)}
+.hplot{position:relative;height:180px;margin-left:46px}
+.hgrid{position:absolute;left:0;right:0;border-top:1px solid #e9ece5}
+.hgrid b{position:absolute;left:-48px;top:-8px;width:42px;text-align:right;font-size:11px;font-weight:500;color:#66756b}
+.hcols{position:absolute;inset:0;display:grid;grid-template-columns:repeat(12,1fr);gap:4px}
+button.hcol{height:100%;display:flex;align-items:flex-end;justify-content:center;gap:2px;border:0;background:none;padding:0 1px;border-radius:6px;min-width:0}
+button.hcol:hover,button.hcol.cur{background:#eef2ea}
+.hbar{display:block;width:40%;max-width:14px;background:var(--c);border-radius:4px 4px 0 0}
+.hstack{display:flex;flex-direction:column-reverse;gap:2px;width:62%;max-width:26px}
+.hstack i{display:block;background:var(--c);min-height:2px}
+.hstack i:last-child{border-radius:4px 4px 0 0}
+.hlabels{display:grid;grid-template-columns:repeat(12,1fr);gap:4px;margin:4px 0 0 46px;font-size:11px;color:#66756b;text-align:center}
+.hlabels .cur{font-weight:700;color:#1b4639}
+.tableview{margin-top:14px;font-size:14px}.tableview summary{cursor:pointer;font-weight:600;color:#325b47}
