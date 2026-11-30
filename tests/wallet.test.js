@@ -57,7 +57,7 @@ test('Foreign receipts are converted to CAD and opened for review',async t=>{
     if(url.includes('frankfurter'))return Response.json({date:'2025-12-11',rates:{CAD:1.4}});
     return Response.json({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify({merchant:'Costco',date:'2025-12-11',currency:'USD',subtotal:'20.00',tax:'0.00',total:'20.00',clear:true,note:'',items:[{raw:'A',name:'Almond butter',amount:'10.00',category:'Unknown',subcategory:'Unknown',owner:'Shared',note:''},{raw:'B',name:'Socks',amount:'10.00',category:'Groceries',subcategory:'Food',owner:'Unknown',note:''}]})}]}]});});
   const r=await receipt('data:image/jpeg;base64,AAAA',[{category:'Groceries',subcategory:'Food'}]);
-  assert.deepEqual(r.items.map(i=>i.cents),[1400,1400]);assert.equal(r.items[0].category,'');assert.equal(r.items[1].owner,'');
+  assert.deepEqual(r.items.map(i=>i.cents),[1400,1400]);assert.equal(r.items[0].category,'Groceries');assert.match(r.items[0].note,/not clear/);assert.equal(r.items[1].owner,'');
   assert.equal(r.autoSave,false);assert.match(r.note,/USD 20\.00/);assert.ok(urls.some(u=>u.includes('2025-12-11?base=USD')));
   t.mock.method(globalThis,'fetch',async url=>url.includes('frankfurter')?new Response('',{status:500}):Response.json({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify({merchant:'X',date:'2025-02-31',currency:'USD',subtotal:'',tax:'',total:'',clear:true,note:'',items:[{raw:'A',name:'Thing',amount:'5.00',category:'Groceries',subcategory:'Food',owner:'Shared',note:''}]})}]}]}));
   const s=await receipt('data:image/jpeg;base64,AAAA',[{category:'Groceries',subcategory:'Food'}]);
