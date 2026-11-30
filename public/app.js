@@ -432,7 +432,7 @@ async function idFor(base,key){
 function receiptForm(draft,image,receiptId,payer,existing=null){
   modal(existing?'Edit receipt':draft.statement?'Review statement':'Review receipt',`<form id="form" class="form" novalidate>${image?`<img class="receiptPreview" alt="Receipt under review" src="${image}">`:''}<div class="receiptNote">${esc(draft.note||'Check each item, then save.')}</div><div class="pair">${draft.statement?'':field('Date',`<input name="date" type="date" min="1900-01-01" max="2199-12-31" required value="${esc(draft.date)}">`)}${field('Recorded payer',select('person',people))}</div>${draft.statement?'':'<div id="dateWarn" class="datewarn" hidden></div>'}<div id="items" class="items"></div><button type="button" id="addItem">${icon('plus')}Add item</button><div class="itemtotal" id="itemTotal"></div>${errorBox}<button class="primary" type="submit" id="saveItems">Save expenses</button></form>`);
   const f=el('form'),box=el('items');f.elements.person.value=payer||people[0];
-  let confirmed=false,savedNote='';
+  let confirmed=false,savedNote='',savedCount=0;
   const total=()=>{const rows=[...box.children];const sum=rows.reduce((s,r)=>{const v=Number(r.querySelector('[name=amount]').value);return s+(v>0?Math.round(v*100):0);},0);el('itemTotal').textContent=`${rows.length} item${rows.length===1?'':'s'} · total ${cash(sum)}`+(draft.fx?` (receipt: ${draft.fx.currency} ${(draft.fx.original/100).toFixed(2)})`:'');el('saveItems').textContent=rows.length>1?`Save ${rows.length} expenses`:'Save expense';};
   function addRow(it={},key=crypto.randomUUID()){
     const d=document.createElement('div');d.className='itemrow';d.dataset.key=key;
@@ -477,9 +477,10 @@ function receiptForm(draft,image,receiptId,payer,existing=null){
     const known=new Set((existing||[]).map(r=>r.id));
     for(const b of list)await write(known.has(b.id)?'update':'entry',b);
     for(const id of known)if(!list.some(b=>b.id===id))await write('remove',{id});
+    savedCount=list.length;
     month=periodOf(list.map(b=>b.date).sort().pop());
     if(month!==periodOf(localDate()))savedNote=` It is in the ${periodLabel(month)} budget month.`;
-  },()=>(existing?'Receipt updated.':draft.statement?`${list.length} transactions saved.`:'Receipt saved to your wallet.')+savedNote);
+  },()=>(existing?'Receipt updated.':draft.statement?`${savedCount} transaction${savedCount===1?'':'s'} saved.`:'Receipt saved to your wallet.')+savedNote);
 }
 function removeReceiptForm(rows){
   const total=rows.reduce((s,r)=>s+r.cents,0);
