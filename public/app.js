@@ -5,7 +5,7 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const paths={plus:'M12 5v14 M5 12h14',scan:'M3 8V4h4 M17 4h4v4 M21 16v4h-4 M7 20H3v-4 M6 12h12',income:'M6 7l9 9 M8 16h7V9',expense:'M6 17l9-9 M8 8h7v7',wallet:'M3 7h17v13H3z M4 7V5l13-2v4 M16 11h5v5h-5z',people:'M5 19c0-4 2-6 6-6s6 2 6 6 M8 7a3 3 0 1 0 6 0 3 3 0 1 0-6 0 M17 7q4 0 3 4 M18 14q4 1 4 5',receipt:'M5 3l2 1 2-1 3 1 3-1 2 1 2-1v18l-3-2-4 2-4-2-3 2z M8 8h8 M8 12h6',spark:'M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z',bag:'M4 8h16l-1 13H5z M9 8V6a3 3 0 0 1 6 0v2',home:'M3 11l9-8 9 8 M6 10v11h12V10',close:'M6 6l12 12 M18 6L6 18',down:'M6 9l6 6 6-6',right:'M9 6l6 6-6 6',edit:'M4 20h4L19 9l-4-4L4 16z M13 7l4 4',trash:'M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 11v6 M14 11v6',transfer:'M3 8h17l-4-4 M21 16H4l4 4'};
 const icon=k=>`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[k]||paths.wallet}"/></svg>`;
 const opts=arr=>arr.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join('');
-const navs=['Overview','Transactions','Budgets','Insights'];
+const navs=['Overview','Transactions','Budgets','Insights','Settings'];
 let page='Overview',month=localDate().slice(0,7),data={rows:[],catalog:[],limits:[]},cfg={},demo=false,who='',ready=false,rev=0,tips=null,filter='All',search='',busyAI=false;
 const keys=()=>[...new Set(data.catalog.map(r=>r.category))].sort();
 const monthName=()=>new Intl.DateTimeFormat('en-CA',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(month+'-01T12:00Z'));
@@ -19,6 +19,28 @@ async function api(action,params={}){
   return out;
 }
 const demoKey='tandem-sample-v1';
+const dupKey='tandem-duplicate-check';
+const dupOn=()=>{try{return localStorage.getItem(dupKey)!=='off';}catch{return true;}};
+const shiftDate=(d,n)=>{const x=new Date(d+'T12:00Z');x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10);};
+const dayGap=(a,b)=>Math.abs((new Date(a+'T12:00Z')-new Date(b+'T12:00Z'))/864e5);
+// Same amount within 3 days of an existing expense (or a whole receipt's total) is a likely duplicate.
+async function duplicates(list){
+  if(!dupOn()||!list.length)return [];
+  const dates=list.map(b=>b.date).filter(Boolean).sort();if(!dates.length)return [];
+  const from=shiftDate(dates[0],-3),to=shiftDate(dates[dates.length-1],3);
+  let rows=demo?demoDB().rows.filter(r=>r.kind==='expense'&&r.date>=from&&r.date<=to):(await api('nearby',{from,to})).rows;
+  const ids=new Set(list.map(b=>b.id));rows=rows.filter(r=>!ids.has(r.id));
+  const units=rows.map(r=>({date:r.date,cents:r.cents,description:r.description}));
+  const groups=new Map();
+  for(const r of rows)if(r.receipt){const g=groups.get(r.receipt)||{date:r.date,cents:0,rows:[]};g.cents+=r.cents;g.rows.push(r);groups.set(r.receipt,g);}
+  for(const g of groups.values())if(g.rows.length>1)units.push({date:g.date,cents:g.cents,description:storeOf(g.rows)+' receipt'});
+  const mine=list.map(b=>({date:b.date,cents:b.cents,description:b.description}));
+  if(list.length>1&&list.every(b=>b.receipt&&b.receipt===list[0].receipt))mine.push({date:list[0].date,cents:list.reduce((s,b)=>s+b.cents,0),description:'This receipt total'});
+  const hits=[];
+  for(const m of mine){const u=units.find(u=>u.cents===m.cents&&dayGap(u.date,m.date)<=3);if(u)hits.push(`${m.description} (${cash(m.cents)}) matches “${u.description}” on ${dateLabel(u.date)}`);}
+  return [...new Set(hits)].slice(0,4);
+}
+const dupMessage=d=>'Possible duplicate: '+d.join('; ')+'. Click save again to save anyway, or remove the duplicate.';
 function demoDB(){
   const raw=localStorage.getItem(demoKey);
   if(raw)return JSON.parse(raw);
@@ -103,10 +125,11 @@ function render(){
   if(page==='Overview')view=heading('Wallet overview',add)+`<div class="kpis">${card('Income left this month',s.net,'Income minus household spending','wallet','dark')}${card('Pooled income',s.income,'From both partners','income')}${card('Total spending',s.spent,'Shared and personal expenses','expense')}</div><div class="grid"><section class="panel">${panelTitle('Spending breakdown','By expense category')}${pie(s)}</section><section class="panel">${panelTitle('Budget pulse','Monthly spending against your limits',btn('budgets','Manage','','textbtn'))}${ownerMeters(s)}</section></div><section class="panel">${panelTitle('Recent transactions','',btn('transactions','View all','','textbtn'))}${table(data.rows,5)}</section>${members(s)}`;
   if(page==='Transactions')view=heading('Transactions',add)+`<section class="panel"><div class="toolrow"><input type="search" id="query" aria-label="Search transactions" placeholder="Search transactions" value="${esc(search)}"><select aria-label="Filter by transaction type" id="filter">${opts(['All','Expense','Income'])}</select></div><div id="entries"></div></section>${members(s)}`;
   if(page==='Budgets')view=heading('Monthly budgets',btn('category','Add category','plus')+btn('limit','Set a limit','wallet','primary'))+`<div class="grid"><section class="panel">${panelTitle('Shared & personal','Each expense uses one of these three budgets.')}${ownerMeters(s)}</section><section class="panel">${panelTitle('Category limits','Category limits track the same spending by purpose.')}${data.limits.filter(l=>l.level==='category').map(l=>meter(l.category,s.byCategory[l.category]||0,l.cents)).join('')||'<p class="empty">Set a category limit for this month.</p>'}</section></div><section class="panel">${panelTitle('Expense categories')}${keys().map(c=>`<div class="insight"><b>${esc(c)}</b><div class="small">${data.catalog.filter(r=>r.category===c).map(r=>esc(r.subcategory)).join(' · ')}</div></div>`).join('')}</section>`;
-  if(page==='Budgets'&&!demo)view+=`<section class="panel">${panelTitle('Receipt AI rules','The AI follows these on every receipt scan. It also learns from items you save or edit.')}<textarea id="rulesText" class="rules" maxlength="2000" rows="6" aria-label="Receipt AI rules" placeholder="One rule per line. Examples:\nCoffee beans → Groceries / Food, Shared\nMakeup and skin care → Mahnaz’s expenses / Other\nGym supplements → Khashayar’s expenses / Health\nCostco gas → Transport / Fuel">${esc(data.rules||'')}</textarea><div class="actions">${btn('saveRules','Save rules','','primary')}</div></section>`;
+  if(page==='Settings')view=heading('Settings','')+(demo?'':`<section class="panel">${panelTitle('Receipt AI rules','The AI follows these on every receipt scan. It also learns from items you save or edit.')}<textarea id="rulesText" class="rules" maxlength="2000" rows="6" aria-label="Receipt AI rules" placeholder="One rule per line. Examples:\nCoffee beans → Groceries / Food, Shared\nMakeup and skin care → Mahnaz’s expenses / Other\nGym supplements → Khashayar’s expenses / Health\nCostco gas → Transport / Fuel">${esc(data.rules||'')}</textarea><div class="actions">${btn('saveRules','Save rules','','primary')}</div></section>`)+`<section class="panel">${panelTitle('Duplicate check','Before saving, Tandem warns you when an expense has the same amount as another one within 3 days. This catches a receipt and a card statement for the same purchase.')}<label class="switch"><input type="checkbox" id="dupToggle" ${dupOn()?'checked':''}> Warn me about possible duplicates</label><p class="small">This setting is saved on this device.</p></section>`;
   if(page==='Insights')view=heading('Spending insights','')+`<section class="panel listpanel">${panelTitle('Monthly snapshot',esc(monthName()))}${ownerMeters(s)}<p class="muted">Combined income ${cash(s.income)} · Spending ${cash(s.spent)} · Net ${cash(s.net)}</p></section><section class="panel">${panelTitle('Budget advice','Generate suggestions from this month’s totals and limits.')}<p class="muted">${demo?'You’re viewing sample data. AI advice is available in the connected wallet.':cfg.ai?'Only monthly amounts, budget names and limits are sent to the AI provider.':'Add the AI provider key to enable suggestions.'}</p>${!demo&&cfg.ai?`<button class="primary" data-action="advise" ${busyAI||!data.rows.length?'disabled':''}>${icon('spark')}${busyAI?'Generating…':'Generate advice'}</button>`:''}<div aria-live="polite">${(tips||[]).map(t=>`<div class="insight">${esc(t)}</div>`).join('')}</div></section>`;
   el('app').innerHTML=view;
   el('month').onchange=async e=>{if(!validMonth(e.target.value))return;const before=month;month=e.target.value;tips=null;try{await refresh();}catch(x){month=before;render();toast(x.message);}};
+  if(page==='Settings')el('dupToggle').onchange=e=>{try{localStorage.setItem(dupKey,e.target.checked?'on':'off');}catch{}toast(e.target.checked?'Duplicate check is on.':'Duplicate check is off.');};
   if(page==='Transactions'){el('filter').value=filter;el('query').oninput=e=>{search=e.target.value;drawEntries();};el('filter').onchange=e=>{filter=e.target.value;drawEntries();};drawEntries();}
 }
 function members(s){return `<section class="panel gap">${panelTitle('Income by earner','Both partners’ earnings go into the same household total.')}<div class="pair">${people.map(p=>`<div class="memberCard"><h3>${p}</h3><div class="line"><span>Income</span><b>${cash(s.members[p].income)}</b></div></div>`).join('')}</div></section>`;}
@@ -126,6 +149,7 @@ function bindSave(cb,message='Saved to your wallet.'){
 }
 function entryForm(draft=null,image=null,note='',receiptId=null,payer=who,existing=null){
   const edit=existing!==null,review=!edit&&draft!==null,id=edit?existing.id:receiptId||crypto.randomUUID();
+  let confirmed=false;
   if(edit){draft={...existing,amount:(existing.cents/100).toFixed(2)};payer=existing.person;}
   const today=localDate(),date=edit?existing.date:review?(draft.date||''):(today.startsWith(month)?today:month+'-01');
   modal(review?'Review receipt':edit?'Edit transaction':'Add transaction',`<form id="form" class="form">${image?`<img class="receiptPreview" alt="Receipt under review" src="${image}">`:''}${review?`<div class="receiptNote">${esc(note||'Check the receipt details before recording this expense.')}</div>`:field('Transaction type','<select name="kind"><option value="expense">Expense</option><option value="income">Income</option></select>')}${field('Merchant or description',`<input name="description" maxlength="120" required value="${esc(draft?.description)}">`)}<div class="pair">${field('Amount (CAD)',`<input type="number" name="amount" min=".01" step=".01" max="99999999.99" inputmode="decimal" required value="${esc(draft?.amount)}">`)}${field('Date',`<input name="date" type="date" min="1900-01-01" max="2199-12-31" value="${esc(date)}" required>`)}</div>${field('<span id="personLabel">Recorded payer</span>',select('person',people))}<div class="form" id="expenseFields"><div class="pair">${field('Whose budget?',select('owner',['Shared',...people]))}</div><div class="pair">${field('Category','<select name="category" required></select>')}${field('Subcategory','<select name="subcategory" required></select>')}</div></div>${errorBox}<button class="primary" type="submit">${review?'Confirm & record expense':edit?'Save changes':'Save transaction'}</button></form>`);
@@ -137,7 +161,7 @@ function entryForm(draft=null,image=null,note='',receiptId=null,payer=who,existi
   cats(draft?.category||(!review?'Groceries':''),draft?.subcategory);n.category.onchange=()=>subs();n.owner.onchange=()=>cats(n.owner.value==='Shared'?'Groceries':n.owner.value+'’s expenses');
   if(n.kind)n.kind.onchange=()=>{const expense=n.kind.value==='expense';el('expenseFields').hidden=!expense;el('expenseFields').querySelectorAll('select').forEach(x=>x.disabled=!expense);el('personLabel').textContent=expense?'Recorded payer':n.kind.value==='income'?'Income received by':'Contributed by';};
   if(edit&&n.kind){n.kind.value=existing.kind;n.kind.onchange();}
-  bindSave(async(f,v)=>{const kind=v.get('kind')||'expense',expense=kind==='expense';const b={id,kind,date:v.get('date'),person:v.get('person'),description:v.get('description').trim(),cents:cents(v.get('amount')),category:expense?v.get('category'):null,subcategory:expense?v.get('subcategory'):null,owner:expense?v.get('owner'):null,...(edit&&existing.receipt&&expense?{receipt:existing.receipt}:{})};if(!b.description)throw Error('Enter a description.');await write(edit?'update':'entry',b);month=b.date.slice(0,7);},edit?'Transaction updated.':'Saved to your wallet.');
+  bindSave(async(f,v)=>{const kind=v.get('kind')||'expense',expense=kind==='expense';const b={id,kind,date:v.get('date'),person:v.get('person'),description:v.get('description').trim(),cents:cents(v.get('amount')),category:expense?v.get('category'):null,subcategory:expense?v.get('subcategory'):null,owner:expense?v.get('owner'):null,...(edit&&existing.receipt&&expense?{receipt:existing.receipt}:{})};if(!b.description)throw Error('Enter a description.');if(!edit&&!confirmed){const d=await duplicates([b]);if(d.length){confirmed=true;throw Error(dupMessage(d));}}await write(edit?'update':'entry',b);month=b.date.slice(0,7);},edit?'Transaction updated.':'Saved to your wallet.');
 }
 async function idFor(base,key){
   const h=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(base+':'+key)));
@@ -147,6 +171,7 @@ async function idFor(base,key){
 function receiptForm(draft,image,receiptId,payer,existing=null){
   modal(existing?'Edit receipt':draft.statement?'Review statement':'Review receipt',`<form id="form" class="form">${image?`<img class="receiptPreview" alt="Receipt under review" src="${image}">`:''}<div class="receiptNote">${esc(draft.note||'Check each item, then save.')}</div><div class="pair">${draft.statement?'':field('Date',`<input name="date" type="date" min="1900-01-01" max="2199-12-31" required value="${esc(draft.date)}">`)}${field('Recorded payer',select('person',people))}</div><div id="items" class="items"></div><button type="button" id="addItem">${icon('plus')}Add item</button><div class="itemtotal" id="itemTotal"></div>${errorBox}<button class="primary" type="submit" id="saveItems">Save expenses</button></form>`);
   const f=el('form'),box=el('items');f.elements.person.value=payer||people[0];
+  let confirmed=false;
   const total=()=>{const rows=[...box.children];const sum=rows.reduce((s,r)=>{const v=Number(r.querySelector('[name=amount]').value);return s+(v>0?Math.round(v*100):0);},0);el('itemTotal').textContent=`${rows.length} item${rows.length===1?'':'s'} · total ${cash(sum)}`+(draft.fx?` (receipt: ${draft.fx.currency} ${(draft.fx.original/100).toFixed(2)})`:'');el('saveItems').textContent=rows.length>1?`Save ${rows.length} expenses`:'Save expense';};
   function addRow(it={},key=crypto.randomUUID()){
     const d=document.createElement('div');d.className='itemrow';d.dataset.key=key;
@@ -176,6 +201,7 @@ function receiptForm(draft,image,receiptId,payer,existing=null){
       if(!date)throw Error('Enter a date for each item.');
       list.push({id:/^\d+$/.test(r.dataset.key)?await idFor(receiptId,r.dataset.key):r.dataset.key,kind:'expense',date,person,description,cents:cents(q('amount').value),owner:q('owner').value,category:q('category').value,subcategory:q('subcategory').value,...(draft.statement?{}:{receipt:receiptId})});
     }
+    if(!confirmed){const d=await duplicates(list);if(d.length){confirmed=true;throw Error(dupMessage(d));}}
     const known=new Set((existing||[]).map(r=>r.id));
     for(const b of list)await write(known.has(b.id)?'update':'entry',b);
     for(const id of known)if(!list.some(b=>b.id===id))await write('remove',{id});
@@ -211,7 +237,7 @@ async function readPhoto(file){
 }
 function scanForm(){
   const ai=!demo&&cfg.ai;
-  modal('Scan a receipt',`<form id="scanForm" class="form"><p class="muted">${ai?'Each item becomes its own expense with a budget and category. Clear receipts save automatically; otherwise you review the items first.':'Choose a receipt photo and review it alongside your entry. Automatic reading requires a connected AI provider.'} Tandem stores the expense details only.</p>${field('Recorded payer',select('payer',people))}${field('Receipt or card statement photo','<input name="photo" type="file" accept="image/*" required>')}${ai?field('Note for the AI (optional)','<textarea name="hint" rows="2" maxlength="500" placeholder="Example: The shirt is for Mahnaz. Everything else is Shared."></textarea>')+`<p class="small">${data.rules?'Your saved rules are used too. ':''}Change the rules on the Budgets page.</p>`:''}${errorBox}<button type="submit" class="primary">${icon('scan')}${ai?'Scan & save clear receipts':'Open for manual review'}</button></form>`);
+  modal('Scan a receipt',`<form id="scanForm" class="form"><p class="muted">${ai?'Each item becomes its own expense with a budget and category. Clear receipts save automatically; otherwise you review the items first.':'Choose a receipt photo and review it alongside your entry. Automatic reading requires a connected AI provider.'} Tandem stores the expense details only.</p>${field('Recorded payer',select('payer',people))}${field('Receipt or card statement photo','<input name="photo" type="file" accept="image/*" required>')}${ai?field('Note for the AI (optional)','<textarea name="hint" rows="2" maxlength="500" placeholder="Example: The shirt is for Mahnaz. Everything else is Shared."></textarea>')+`<p class="small">${data.rules?'Your saved rules are used too. ':''}Change the rules on the Settings page.</p>`:''}${errorBox}<button type="submit" class="primary">${icon('scan')}${ai?'Scan & save clear receipts':'Open for manual review'}</button></form>`);
   const f=el('scanForm');f.elements.payer.value=who||people[0];
   f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector('button');b.disabled=true;b.textContent='Opening photo…';let img;
     try{img=await readPhoto(f.elements.photo.files[0]);if(f!==el('scanForm')||!el('dialog').open)return;const payer=f.elements.payer.value;
@@ -221,12 +247,16 @@ function scanForm(){
       let draft={},note='Enter the details from the photo before confirming.';
       if(ai){b.textContent='Reading receipt…';try{draft=await api('receipt',{image:img,hint:f.elements.hint.value});note=draft.note||'Check the suggested fields and choose whose budget to use.';}catch(x){note=x.message+' You can enter the details below.';}}
       if(f!==el('scanForm')||!el('dialog').open)return;
+      let dupNote='';
       if(draft.autoSave){
-        for(const [i,it] of draft.items.entries())await write('entry',{id:await idFor(receiptId,String(i)),kind:'expense',person:payer,owner:it.owner,date:draft.date,description:it.description,category:it.category,subcategory:it.subcategory,cents:it.cents,receipt:receiptId});
+        const list=[];for(const [i,it] of draft.items.entries())list.push({id:await idFor(receiptId,String(i)),kind:'expense',person:payer,owner:it.owner,date:draft.date,description:it.description,category:it.category,subcategory:it.subcategory,cents:it.cents,receipt:receiptId});
+        const dup=await duplicates(list);
+        if(dup.length)dupNote='Possible duplicate: '+dup.join('; ')+'. Check before saving. ';
+        else{for(const b of list)await write('entry',b);
         const sum=draft.items.reduce((s,it)=>s+it.cents,0),n=draft.items.length;
-        month=draft.date.slice(0,7);tips=null;el('dialog').close();await refresh();toast(`${n} expense${n===1?'':'s'} recorded from ${draft.merchant||'the receipt'} · ${cash(sum)}`);return;
+        month=draft.date.slice(0,7);tips=null;el('dialog').close();await refresh();toast(`${n} expense${n===1?'':'s'} recorded from ${draft.merchant||'the receipt'} · ${cash(sum)}`);return;}
       }
-      if(draft.items?.length){receiptForm(draft,img,receiptId,payer);return;}
+      if(draft.items?.length){if(dupNote)draft.note=dupNote+(draft.note||'');receiptForm(draft,img,receiptId,payer);return;}
       entryForm({},img,note,receiptId,payer);
     }catch(x){if(el('formError'))el('formError').textContent=x.message;b.disabled=false;b.textContent='Try another photo';}};
 }
