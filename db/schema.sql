@@ -61,4 +61,12 @@ grant update(date,kind,person,description,cents,category,subcategory,owner,recei
 grant update(cents) on public.wallet_limits to authenticated;
 -- PostgREST upsert sets the supplied key columns as well.
 grant update(month,level,category) on public.wallet_limits to authenticated;
+create table public.wallet_settings (
+  key text primary key check (key in ('receipt_rules')),
+  value text not null check (length(value) <= 2000)
+);
+alter table public.wallet_settings enable row level security;
+revoke all on public.wallet_settings from anon, authenticated;
+grant select, insert, update(key,value) on public.wallet_settings to authenticated;
+create policy household_access on public.wallet_settings for all to authenticated using (exists(select 1 from public.wallet_members where user_id=(select auth.uid()))) with check (exists(select 1 from public.wallet_members where user_id=(select auth.uid())));
 commit;
