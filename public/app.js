@@ -1,4 +1,4 @@
-import { people, colors, cash, cents, localDate, validMonth, summary, sample } from './model.js';
+import { people, colors, cash, cents, localDate, validMonth, summary, sample, periodOf, periodRange, inPeriod, periodLabel } from './model.js';
 const $=s=>document.querySelector(s);
 const el=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -6,9 +6,9 @@ const paths={plus:'M12 5v14 M5 12h14',scan:'M3 8V4h4 M17 4h4v4 M21 16v4h-4 M7 20
 const icon=k=>`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[k]||paths.wallet}"/></svg>`;
 const opts=arr=>arr.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join('');
 const navs=['Overview','Transactions','Budgets','Insights','Settings'];
-let page='Overview',month=localDate().slice(0,7),data={rows:[],catalog:[],limits:[]},cfg={},demo=false,who='',ready=false,rev=0,tips=null,filter='All',search='',busyAI=false;
+let page='Overview',month=periodOf(localDate()),data={rows:[],catalog:[],limits:[]},cfg={},demo=false,who='',ready=false,rev=0,tips=null,filter='All',search='',busyAI=false;
 const keys=()=>[...new Set(data.catalog.map(r=>r.category))].sort();
-const monthName=()=>new Intl.DateTimeFormat('en-CA',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(month+'-01T12:00Z'));
+const monthName=()=>periodLabel(month);
 const dateLabel=s=>new Intl.DateTimeFormat('en-CA',{month:'short',day:'numeric',timeZone:'UTC'}).format(new Date(s+'T12:00Z'));
 let timer;
 function toast(message){el('toast').textContent=message;clearTimeout(timer);timer=setTimeout(()=>el('toast').textContent='',3500);}
@@ -44,12 +44,12 @@ const dupMessage=d=>'Possible duplicate: '+d.join('; ')+'. Click save again to s
 function demoDB(){
   const raw=localStorage.getItem(demoKey);
   if(raw)return JSON.parse(raw);
-  const d=sample(localDate().slice(0,7));localStorage.setItem(demoKey,JSON.stringify(d));return d;
+  const d=sample(periodOf(localDate()));localStorage.setItem(demoKey,JSON.stringify(d));return d;
 }
 async function refresh(first=false){
   const ticket=++rev;
   let next;
-  if(demo){const d=demoDB();next={catalog:d.catalog,rows:d.rows.filter(r=>r.date.startsWith(month)),limits:d.limits.filter(l=>l.month===month)};}
+  if(demo){const d=demoDB();next={catalog:d.catalog,rows:d.rows.filter(r=>inPeriod(r.date,month)),limits:d.limits.filter(l=>l.month===month)};}
   else next=await api('state',{month});
   if(ticket!==rev)return;
   data={...next,rows:next.rows.filter(r=>r.kind!=='transfer')};who=next.person||'Khashayar';ready=true;if(first)page=navs.find(n=>'#'+n.toLowerCase()===location.hash)||'Overview';
@@ -73,7 +73,7 @@ function login(message='',register=false){
   el('forgotPassword').onclick=()=>passwordForm();
 }
 const btn=(action,label,k='',style='')=>`<button data-action="${action}" class="${style}">${k?icon(k):''}${esc(label)}</button>`;
-function heading(title,actions){return `<div class="head"><div><p class="eyebrow">Mahnaz &amp; Khashayar ${demo?'<span class="demotag">Sample wallet</span>':''}</p><h1>${title}</h1><label class="month"><input aria-label="Wallet month" id="month" type="month" min="1900-01" max="2199-12" value="${month}"></label></div><div class="actions">${actions}</div></div>`;}
+function heading(title,actions){return `<div class="head"><div><p class="eyebrow">Mahnaz &amp; Khashayar ${demo?'<span class="demotag">Sample wallet</span>':''}</p><h1>${title}</h1><label class="month"><input aria-label="Wallet month" id="month" type="month" min="1900-01" max="2199-12" value="${month}"></label><span class="period">${esc(periodLabel(month))}</span></div><div class="actions">${actions}</div></div>`;}
 function card(label,value,caption,k,theme=''){return `<article class="card ${theme}">${theme==='dark'?'<div class="rings"></div>':''}<div class="klabel"><span class="ico ${k==='expense'?'peach':''}">${icon(k)}</span>${label}</div><div class="value">${cash(value)}</div><div class="small">${caption}</div></article>`;}
 function meter(name,spent,limit){
   const balance=limit-spent,over=limit&&balance<0,pct=limit?Math.min(100,spent/limit*100):0;
@@ -151,7 +151,7 @@ function entryForm(draft=null,image=null,note='',receiptId=null,payer=who,existi
   const edit=existing!==null,review=!edit&&draft!==null,id=edit?existing.id:receiptId||crypto.randomUUID();
   let confirmed=false;
   if(edit){draft={...existing,amount:(existing.cents/100).toFixed(2)};payer=existing.person;}
-  const today=localDate(),date=edit?existing.date:review?(draft.date||''):(today.startsWith(month)?today:month+'-01');
+  const today=localDate(),date=edit?existing.date:review?(draft.date||''):(inPeriod(today,month)?today:periodRange(month).from);
   modal(review?'Review receipt':edit?'Edit transaction':'Add transaction',`<form id="form" class="form">${image?`<img class="receiptPreview" alt="Receipt under review" src="${image}">`:''}${review?`<div class="receiptNote">${esc(note||'Check the receipt details before recording this expense.')}</div>`:field('Transaction type','<select name="kind"><option value="expense">Expense</option><option value="income">Income</option></select>')}${field('Merchant or description',`<input name="description" maxlength="120" required value="${esc(draft?.description)}">`)}<div class="pair">${field('Amount (CAD)',`<input type="number" name="amount" min=".01" step=".01" max="99999999.99" inputmode="decimal" required value="${esc(draft?.amount)}">`)}${field('Date',`<input name="date" type="date" min="1900-01-01" max="2199-12-31" value="${esc(date)}" required>`)}</div>${field('<span id="personLabel">Recorded payer</span>',select('person',people))}<div class="form" id="expenseFields"><div class="pair">${field('Whose budget?',select('owner',['Shared',...people]))}</div><div class="pair">${field('Category','<select name="category" required></select>')}${field('Subcategory','<select name="subcategory" required></select>')}</div></div>${errorBox}<button class="primary" type="submit">${review?'Confirm & record expense':edit?'Save changes':'Save transaction'}</button></form>`);
   const f=el('form'),n=f.elements;n.person.value=payer||people[0];
   function subs(value){const a=data.catalog.filter(r=>r.category===n.category.value).map(r=>r.subcategory);n.subcategory.innerHTML=opts(a);if(a.includes(value))n.subcategory.value=value;}
@@ -161,7 +161,7 @@ function entryForm(draft=null,image=null,note='',receiptId=null,payer=who,existi
   cats(draft?.category||(!review?'Groceries':''),draft?.subcategory);n.category.onchange=()=>subs();n.owner.onchange=()=>cats(n.owner.value==='Shared'?'Groceries':n.owner.value+'’s expenses');
   if(n.kind)n.kind.onchange=()=>{const expense=n.kind.value==='expense';el('expenseFields').hidden=!expense;el('expenseFields').querySelectorAll('select').forEach(x=>x.disabled=!expense);el('personLabel').textContent=expense?'Recorded payer':n.kind.value==='income'?'Income received by':'Contributed by';};
   if(edit&&n.kind){n.kind.value=existing.kind;n.kind.onchange();}
-  bindSave(async(f,v)=>{const kind=v.get('kind')||'expense',expense=kind==='expense';const b={id,kind,date:v.get('date'),person:v.get('person'),description:v.get('description').trim(),cents:cents(v.get('amount')),category:expense?v.get('category'):null,subcategory:expense?v.get('subcategory'):null,owner:expense?v.get('owner'):null,...(edit&&existing.receipt&&expense?{receipt:existing.receipt}:{})};if(!b.description)throw Error('Enter a description.');if(!edit&&!confirmed){const d=await duplicates([b]);if(d.length){confirmed=true;throw Error(dupMessage(d));}}await write(edit?'update':'entry',b);month=b.date.slice(0,7);},edit?'Transaction updated.':'Saved to your wallet.');
+  bindSave(async(f,v)=>{const kind=v.get('kind')||'expense',expense=kind==='expense';const b={id,kind,date:v.get('date'),person:v.get('person'),description:v.get('description').trim(),cents:cents(v.get('amount')),category:expense?v.get('category'):null,subcategory:expense?v.get('subcategory'):null,owner:expense?v.get('owner'):null,...(edit&&existing.receipt&&expense?{receipt:existing.receipt}:{})};if(!b.description)throw Error('Enter a description.');if(!edit&&!confirmed){const d=await duplicates([b]);if(d.length){confirmed=true;throw Error(dupMessage(d));}}await write(edit?'update':'entry',b);month=periodOf(b.date);},edit?'Transaction updated.':'Saved to your wallet.');
 }
 async function idFor(base,key){
   const h=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(base+':'+key)));
@@ -205,7 +205,7 @@ function receiptForm(draft,image,receiptId,payer,existing=null){
     const known=new Set((existing||[]).map(r=>r.id));
     for(const b of list)await write(known.has(b.id)?'update':'entry',b);
     for(const id of known)if(!list.some(b=>b.id===id))await write('remove',{id});
-    month=list.map(b=>b.date).sort().pop().slice(0,7);
+    month=periodOf(list.map(b=>b.date).sort().pop());
   },existing?'Receipt updated.':draft.statement?`${list.length} transactions saved.`:'Receipt saved to your wallet.');
 }
 function removeReceiptForm(rows){
@@ -254,7 +254,7 @@ function scanForm(){
         if(dup.length)dupNote='Possible duplicate: '+dup.join('; ')+'. Check before saving. ';
         else{for(const b of list)await write('entry',b);
         const sum=draft.items.reduce((s,it)=>s+it.cents,0),n=draft.items.length;
-        month=draft.date.slice(0,7);tips=null;el('dialog').close();await refresh();toast(`${n} expense${n===1?'':'s'} recorded from ${draft.merchant||'the receipt'} · ${cash(sum)}`);return;}
+        month=periodOf(draft.date);tips=null;el('dialog').close();await refresh();toast(`${n} expense${n===1?'':'s'} recorded from ${draft.merchant||'the receipt'} · ${cash(sum)}`);return;}
       }
       if(draft.items?.length){if(dupNote)draft.note=dupNote+(draft.note||'');receiptForm(draft,img,receiptId,payer);return;}
       entryForm({},img,note,receiptId,payer);

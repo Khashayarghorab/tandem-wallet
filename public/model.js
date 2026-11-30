@@ -58,5 +58,19 @@ export function sample(month) {
     [22,'expense','Mahnaz','Indigo',3495,'Mahnaz’s expenses','Hobbies'],
     [23,'expense','Khashayar','MEC',6400,'Khashayar’s expenses','Hobbies'],
     [25,'expense','Mahnaz','Safeway',8249,'Groceries','Food']];
-  return {catalog,rows:items.map(([day,kind,person,description,cents,category=null,subcategory=null])=>({id:crypto.randomUUID(),date:month+'-'+String(day).padStart(2,'0'),kind,person,description:description==='November rent'?'Monthly rent':description,cents,category,subcategory,owner:kind==='expense'?(category===person+'’s expenses'?person:'Shared'):null})),limits:Object.entries({Rent:165000,Utilities:25000,Groceries:65000,Transport:20000,Dining:15000,'Mahnaz’s expenses':18000,'Khashayar’s expenses':18000}).map(([category,cents])=>({month,category,cents,level:'category'})).concat(Object.entries({Shared:290000,Mahnaz:18000,Khashayar:18000}).map(([category,cents])=>({month,category,cents,level:'owner'})))};
+  return {catalog,rows:items.map(([day,kind,person,description,cents,category=null,subcategory=null])=>({id:crypto.randomUUID(),date:new Date(Date.parse(periodRange(month).from+'T12:00:00Z')+(day-1)*864e5).toISOString().slice(0,10),kind,person,description:description==='November rent'?'Monthly rent':description,cents,category,subcategory,owner:kind==='expense'?(category===person+'’s expenses'?person:'Shared'):null})),limits:Object.entries({Rent:165000,Utilities:25000,Groceries:65000,Transport:20000,Dining:15000,'Mahnaz’s expenses':18000,'Khashayar’s expenses':18000}).map(([category,cents])=>({month,category,cents,level:'category'})).concat(Object.entries({Shared:290000,Mahnaz:18000,Khashayar:18000}).map(([category,cents])=>({month,category,cents,level:'owner'})))};
+}
+// Budget months run from the 25th to the 24th of the next month.
+// The period "2026-11" is Nov 25 – Dec 24, 2026.
+export const startDay=25;
+export function addMonths(m,n){return new Date(Date.UTC(+m.slice(0,4),+m.slice(5,7)-1+n,1)).toISOString().slice(0,7);}
+export function periodRange(m){const day=String(startDay).padStart(2,'0');return {from:m+'-'+day,end:addMonths(m,1)+'-'+day};}
+export function periodOf(date){const m=date.slice(0,7);return +date.slice(8,10)>=startDay?m:addMonths(m,-1);}
+export function inPeriod(date,m){const {from,end}=periodRange(m);return date>=from&&date<end;}
+const dayMs=d=>Date.parse(d+'T12:00:00Z');
+export function periodDays(m){const {from,end}=periodRange(m);return Math.round((dayMs(end)-dayMs(from))/864e5);}
+export function periodLabel(m){
+  const {from,end}=periodRange(m),last=new Date(dayMs(end)-864e5);
+  const f=d=>new Intl.DateTimeFormat('en-CA',{month:'short',day:'numeric',timeZone:'UTC'}).format(d);
+  return `${f(new Date(dayMs(from)))} – ${f(last)}, ${last.getUTCFullYear()}`;
 }
