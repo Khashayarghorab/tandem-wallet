@@ -158,7 +158,7 @@ test('Advice compares with previous months without sending descriptions',async t
   let sent;
   t.mock.method(globalThis,'fetch',async(url,o)=>{sent=JSON.parse(o.body);return Response.json({status:'completed',output:[{content:[{type:'output_text',text:'{"tips":["Groceries are higher than usual."]}'}]}]});});
   const prev=[{...item,date:'2026-09-10',cents:4000},{...item,date:'2026-10-30',cents:6000}];
-  await insights([item],[],'2026-11',{previous:prev,today:'2026-12-09'});
+  await insights([item],[],'2026-12',{previous:prev,today:'2026-12-09'});
   const a=JSON.parse(sent.input[0].content[0].text);
   assert.equal(a.previousMonths.length,2);assert.equal(a.monthInProgress,true);assert.equal(a.daysSoFar,15);assert.equal(a.daysInMonth,30);
   assert.deepEqual(a.categoryComparison,[{category:'Groceries',thisMonth:'$80.00',averageOfPreviousMonths:'$50.00'}]);
@@ -173,14 +173,14 @@ test('Nearby lookup for duplicates needs valid dates',async t=>{
   assert.ok(urls.some(u=>u.includes('date=gte.2026-11-01&date=lte.2026-11-07')));
 });
 test('Budget months run from the 25th to the 24th',async t=>{
-  assert.equal(periodOf('2026-11-24'),'2026-10');assert.equal(periodOf('2026-11-25'),'2026-11');assert.equal(periodOf('2026-01-10'),'2025-12');
-  assert.deepEqual(periodRange('2026-12'),{from:'2026-12-25',end:'2027-01-25'});
-  assert.equal(periodLabel('2026-11'),'Nov 25 – Dec 24, 2026');
-  assert.ok(inPeriod('2026-12-24','2026-11'));assert.ok(!inPeriod('2026-12-25','2026-11'));
+  assert.equal(periodOf('2026-11-24'),'2026-11');assert.equal(periodOf('2026-11-25'),'2026-12');assert.equal(periodOf('2026-12-30'),'2027-01');
+  assert.deepEqual(periodRange('2027-01'),{from:'2026-12-25',end:'2027-01-25'});
+  assert.equal(periodLabel('2026-12'),'Nov 25 – Dec 24, 2026');
+  assert.ok(inPeriod('2026-12-24','2026-12'));assert.ok(!inPeriod('2026-12-25','2026-12'));
   for(const r of sample('2026-11').rows)assert.ok(inPeriod(r.date,'2026-11'));
   process.env.SUPABASE_PUBLISHABLE_KEY='sample';process.env.SUPABASE_URL='https://example.test';
   const urls=[];
   t.mock.method(globalThis,'fetch',async url=>{urls.push(url);return Response.json(url.includes('wallet_members')?[{person:'Mahnaz'}]:[]);});
-  assert.equal((await call({action:'state',month:'2026-11'},{cookie:'tw_access=t'})).statusCode,200);
+  assert.equal((await call({action:'state',month:'2026-12'},{cookie:'tw_access=t'})).statusCode,200);
   assert.ok(urls.some(u=>u.includes('date=gte.2026-11-25&date=lt.2026-12-25')));
 });
