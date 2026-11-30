@@ -74,3 +74,9 @@ export function periodLabel(m){
   const f=d=>new Intl.DateTimeFormat('en-CA',{month:'short',day:'numeric',timeZone:'UTC'}).format(d);
   return `${f(new Date(dayMs(from)))} – ${f(last)}, ${last.getUTCFullYear()}`;
 }
+// Limits saved under this month apply to every month that has no limit of its own.
+export const DEFAULT_MONTH='0000-01';
+export function mergeLimits(list,month){
+  const own=new Set(list.filter(l=>l.month===month).map(l=>l.level+'|'+l.category));
+  return list.filter(l=>l.month===month||(l.month===DEFAULT_MONTH&&!own.has(l.level+'|'+l.category))).map(l=>({...l,isDefault:l.month===DEFAULT_MONTH}));
+}

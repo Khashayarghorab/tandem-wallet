@@ -1,4 +1,4 @@
-import { people, colors, cash, cents, localDate, validMonth, summary, sample, periodOf, periodRange, inPeriod, periodLabel } from './model.js';
+import { people, colors, cash, cents, localDate, validMonth, summary, sample, periodOf, periodRange, inPeriod, periodLabel, DEFAULT_MONTH, mergeLimits } from './model.js';
 const $=s=>document.querySelector(s);
 const el=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -49,7 +49,7 @@ function demoDB(){
 async function refresh(first=false){
   const ticket=++rev;
   let next;
-  if(demo){const d=demoDB();next={catalog:d.catalog,rows:d.rows.filter(r=>inPeriod(r.date,month)),limits:d.limits.filter(l=>l.month===month)};}
+  if(demo){const d=demoDB();next={catalog:d.catalog,rows:d.rows.filter(r=>inPeriod(r.date,month)),limits:mergeLimits(d.limits,month)};}
   else next=await api('state',{month});
   if(ticket!==rev)return;
   data={...next,rows:next.rows.filter(r=>r.kind!=='transfer')};who=next.person||'Khashayar';ready=true;if(first)page=navs.find(n=>'#'+n.toLowerCase()===location.hash)||'Overview';
@@ -61,7 +61,7 @@ async function write(action,b){
   if(action==='entry'&&!d.rows.some(r=>r.id===b.id))d.rows.push(b);
   if(action==='update')d.rows=d.rows.map(r=>r.id===b.id?b:r);
   if(action==='remove')d.rows=d.rows.filter(r=>b.receipt?r.receipt!==b.receipt:r.id!==b.id);
-  if(action==='limit'){d.limits=d.limits.filter(l=>!(l.month===b.month&&l.level===b.level&&l.category===b.category));d.limits.push(b);}
+  if(action==='limit'){const m=b.scope==='default'?DEFAULT_MONTH:b.month;d.limits=d.limits.filter(l=>!(l.month===m&&l.level===b.level&&l.category===b.category));d.limits.push({month:m,category:b.category,level:b.level,cents:b.cents});}
   if(action==='category'&&!d.catalog.some(r=>r.category===b.category&&r.subcategory===b.subcategory))d.catalog.push(b);
   localStorage.setItem(demoKey,JSON.stringify(d));
 }
@@ -75,11 +75,11 @@ function login(message='',register=false){
 const btn=(action,label,k='',style='')=>`<button data-action="${action}" class="${style}">${k?icon(k):''}${esc(label)}</button>`;
 function heading(title,actions){return `<div class="head"><div><p class="eyebrow">Mahnaz &amp; Khashayar ${demo?'<span class="demotag">Sample wallet</span>':''}</p><h1>${title}</h1><label class="month"><input aria-label="Wallet month" id="month" type="month" min="1900-01" max="2199-12" value="${month}"></label><span class="period">${esc(periodLabel(month))}</span></div><div class="actions">${actions}</div></div>`;}
 function card(label,value,caption,k,theme=''){return `<article class="card ${theme}">${theme==='dark'?'<div class="rings"></div>':''}<div class="klabel"><span class="ico ${k==='expense'?'peach':''}">${icon(k)}</span>${label}</div><div class="value">${cash(value)}</div><div class="small">${caption}</div></article>`;}
-function meter(name,spent,limit){
+function meter(name,spent,limit,isDefault=false){
   const balance=limit-spent,over=limit&&balance<0,pct=limit?Math.min(100,spent/limit*100):0;
-  return `<div class="budgetrow"><div class="line"><b>${esc(name)}</b><span class="num">${cash(spent)}</span></div><div class="track"><div class="fill" style="--swatch:${over?'#ad624a':name==='Mahnaz'?'#cd997c':name==='Khashayar'?'#a196ba':'#5c876c'};--progress:${pct}%"></div></div><div class="small ${over?'over':''}">${limit?`${cash(Math.abs(balance))} ${over?'over':'left'} of ${cash(limit)}`:'No limit set'}</div></div>`;
+  return `<div class="budgetrow"><div class="line"><b>${esc(name)}</b><span class="num">${cash(spent)}</span></div><div class="track"><div class="fill" style="--swatch:${over?'#ad624a':name==='Mahnaz'?'#cd997c':name==='Khashayar'?'#a196ba':'#5c876c'};--progress:${pct}%"></div></div><div class="small ${over?'over':''}">${limit?`${cash(Math.abs(balance))} ${over?'over':'left'} of ${cash(limit)}${isDefault?' · default':' · this month'}`:'No limit set'}</div></div>`;
 }
-function ownerMeters(s){return ['Shared',...people].map(name=>meter(name,s.byOwner[name],data.limits.find(l=>l.level==='owner'&&l.category===name)?.cents||0)).join('');}
+function ownerMeters(s){return ['Shared',...people].map(name=>{const l=data.limits.find(l=>l.level==='owner'&&l.category===name);return meter(name,s.byOwner[name],l?.cents||0,l?.isDefault);}).join('');}
 function pie(s){
   let ranked=Object.entries(s.byCategory).sort((a,b)=>b[1]-a[1]);
   if(!ranked.length)return '<p class="empty">Your first expense will appear here.</p>';
@@ -124,7 +124,7 @@ function render(){
   let view='';
   if(page==='Overview')view=heading('Wallet overview',add)+`<div class="kpis">${card('Income left this month',s.net,'Income minus household spending','wallet','dark')}${card('Pooled income',s.income,'From both partners','income')}${card('Total spending',s.spent,'Shared and personal expenses','expense')}</div><div class="grid"><section class="panel">${panelTitle('Spending breakdown','By expense category')}${pie(s)}</section><section class="panel">${panelTitle('Budget pulse','Monthly spending against your limits',btn('budgets','Manage','','textbtn'))}${ownerMeters(s)}</section></div><section class="panel">${panelTitle('Recent transactions','',btn('transactions','View all','','textbtn'))}${table(data.rows,5)}</section>${members(s)}`;
   if(page==='Transactions')view=heading('Transactions',add)+`<section class="panel"><div class="toolrow"><input type="search" id="query" aria-label="Search transactions" placeholder="Search transactions" value="${esc(search)}"><select aria-label="Filter by transaction type" id="filter">${opts(['All','Expense','Income'])}</select></div><div id="entries"></div></section>${members(s)}`;
-  if(page==='Budgets')view=heading('Monthly budgets',btn('category','Add category','plus')+btn('limit','Set a limit','wallet','primary'))+`<div class="grid"><section class="panel">${panelTitle('Shared & personal','Each expense uses one of these three budgets.')}${ownerMeters(s)}</section><section class="panel">${panelTitle('Category limits','Category limits track the same spending by purpose.')}${data.limits.filter(l=>l.level==='category').map(l=>meter(l.category,s.byCategory[l.category]||0,l.cents)).join('')||'<p class="empty">Set a category limit for this month.</p>'}</section></div><section class="panel">${panelTitle('Expense categories')}${keys().map(c=>`<div class="insight"><b>${esc(c)}</b><div class="small">${data.catalog.filter(r=>r.category===c).map(r=>esc(r.subcategory)).join(' · ')}</div></div>`).join('')}</section>`;
+  if(page==='Budgets')view=heading('Monthly budgets',btn('category','Add category','plus')+btn('limit','Set a limit','wallet','primary'))+`<div class="grid"><section class="panel">${panelTitle('Shared & personal','Each expense uses one of these three budgets.')}${ownerMeters(s)}</section><section class="panel">${panelTitle('Category limits','Category limits track the same spending by purpose.')}${data.limits.filter(l=>l.level==='category').map(l=>meter(l.category,s.byCategory[l.category]||0,l.cents,l.isDefault)).join('')||'<p class="empty">Set a category limit for this month.</p>'}</section></div><section class="panel">${panelTitle('Expense categories')}${keys().map(c=>`<div class="insight"><b>${esc(c)}</b><div class="small">${data.catalog.filter(r=>r.category===c).map(r=>esc(r.subcategory)).join(' · ')}</div></div>`).join('')}</section>`;
   if(page==='Settings')view=heading('Settings','')+(demo?'':`<section class="panel">${panelTitle('Receipt AI rules','The AI follows these on every receipt scan. It also learns from items you save or edit.')}<textarea id="rulesText" class="rules" maxlength="2000" rows="6" aria-label="Receipt AI rules" placeholder="One rule per line. Examples:\nCoffee beans → Groceries / Food, Shared\nMakeup and skin care → Mahnaz’s expenses / Other\nGym supplements → Khashayar’s expenses / Health\nCostco gas → Transport / Fuel">${esc(data.rules||'')}</textarea><div class="actions">${btn('saveRules','Save rules','','primary')}</div></section>`)+`<section class="panel">${panelTitle('Duplicate check','Before saving, Tandem warns you when an expense has the same amount as another one within 3 days. This catches a receipt and a card statement for the same purchase.')}<label class="switch"><input type="checkbox" id="dupToggle" ${dupOn()?'checked':''}> Warn me about possible duplicates</label><p class="small">This setting is saved on this device.</p></section>`;
   if(page==='Insights')view=heading('Spending insights','')+`<section class="panel listpanel">${panelTitle('Monthly snapshot',esc(monthName()))}${ownerMeters(s)}<p class="muted">Combined income ${cash(s.income)} · Spending ${cash(s.spent)} · Net ${cash(s.net)}</p></section><section class="panel">${panelTitle('Budget advice','Generate suggestions from this month’s totals and limits.')}<p class="muted">${demo?'You’re viewing sample data. AI advice is available in the connected wallet.':cfg.ai?'Only monthly amounts, budget names and limits are sent to the AI provider.':'Add the AI provider key to enable suggestions.'}</p>${!demo&&cfg.ai?`<button class="primary" data-action="advise" ${busyAI||!data.rows.length?'disabled':''}>${icon('spark')}${busyAI?'Generating…':'Generate advice'}</button>`:''}<div aria-live="polite">${(tips||[]).map(t=>`<div class="insight">${esc(t)}</div>`).join('')}</div></section>`;
   el('app').innerHTML=view;
@@ -218,12 +218,13 @@ function removeForm(r){
   bindSave(async()=>write('remove',{id:r.id}),'Transaction deleted.');
 }
 function limitForm(){
-  modal('Set a monthly limit',`<form id="form" class="form"><p class="muted">${esc(monthName())}</p>${field('Limit type','<select name="level"><option value="owner">Shared or personal budget</option><option value="category">Expense category</option></select>')}${field('Budget','<select name="category" required></select>')}${field('Monthly limit (CAD)','<input name="amount" type="number" min=".01" step=".01" max="99999999.99" required>')}${errorBox}<button class="primary" type="submit">Save limit</button></form>`);
+  modal('Set a monthly limit',`<form id="form" class="form">${field('Apply to',`<select name="scope"><option value="default">Every month (default)</option><option value="month">Only ${esc(monthName())}</option></select>`)}${field('Limit type','<select name="level"><option value="owner">Shared or personal budget</option><option value="category">Expense category</option></select>')}${field('Budget','<select name="category" required></select>')}${field('Monthly limit (CAD)','<input name="amount" type="number" min=".01" step=".01" max="99999999.99" required>')}${errorBox}<button class="primary" type="submit">Save limit</button></form>`);
   const n=el('form').elements;
   const prior=()=>{const x=data.limits.find(l=>l.level===n.level.value&&l.category===n.category.value);n.amount.value=x?(x.cents/100).toFixed(2):'';};
+  n.scope.onchange=prior;
   const targets=()=>{n.category.innerHTML=opts(n.level.value==='owner'?['Shared',...people]:keys());prior();};
   targets();n.level.onchange=targets;n.category.onchange=prior;
-  bindSave(async(f,v)=>write('limit',{month,category:v.get('category'),level:v.get('level'),cents:cents(v.get('amount'))}));
+  bindSave(async(f,v)=>write('limit',{month,scope:v.get('scope'),category:v.get('category'),level:v.get('level'),cents:cents(v.get('amount'))}),'Budget limit saved.');
 }
 function categoryForm(){
   modal('Add category or subcategory',`<form id="form" class="form">${field('Category','<input name="category" list="existing" maxlength="64" required placeholder="Choose or type a category">')}<datalist id="existing">${opts(keys())}</datalist>${field('Subcategory','<input name="subcategory" maxlength="64" required>')}${errorBox}<button class="primary" type="submit">Save category</button></form>`);
