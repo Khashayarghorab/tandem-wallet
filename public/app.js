@@ -2,7 +2,7 @@ import { people, colors, cash, cents, localDate, validMonth, summary, sample } f
 const $=s=>document.querySelector(s);
 const el=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const paths={plus:'M12 5v14 M5 12h14',scan:'M3 8V4h4 M17 4h4v4 M21 16v4h-4 M7 20H3v-4 M6 12h12',income:'M6 7l9 9 M8 16h7V9',expense:'M6 17l9-9 M8 8h7v7',wallet:'M3 7h17v13H3z M4 7V5l13-2v4 M16 11h5v5h-5z',people:'M5 19c0-4 2-6 6-6s6 2 6 6 M8 7a3 3 0 1 0 6 0 3 3 0 1 0-6 0 M17 7q4 0 3 4 M18 14q4 1 4 5',receipt:'M5 3l2 1 2-1 3 1 3-1 2 1 2-1v18l-3-2-4 2-4-2-3 2z M8 8h8 M8 12h6',spark:'M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z',bag:'M4 8h16l-1 13H5z M9 8V6a3 3 0 0 1 6 0v2',home:'M3 11l9-8 9 8 M6 10v11h12V10',close:'M6 6l12 12 M18 6L6 18',edit:'M4 20h4L19 9l-4-4L4 16z M13 7l4 4',trash:'M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 11v6 M14 11v6',transfer:'M3 8h17l-4-4 M21 16H4l4 4'};
+const paths={plus:'M12 5v14 M5 12h14',scan:'M3 8V4h4 M17 4h4v4 M21 16v4h-4 M7 20H3v-4 M6 12h12',income:'M6 7l9 9 M8 16h7V9',expense:'M6 17l9-9 M8 8h7v7',wallet:'M3 7h17v13H3z M4 7V5l13-2v4 M16 11h5v5h-5z',people:'M5 19c0-4 2-6 6-6s6 2 6 6 M8 7a3 3 0 1 0 6 0 3 3 0 1 0-6 0 M17 7q4 0 3 4 M18 14q4 1 4 5',receipt:'M5 3l2 1 2-1 3 1 3-1 2 1 2-1v18l-3-2-4 2-4-2-3 2z M8 8h8 M8 12h6',spark:'M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z',bag:'M4 8h16l-1 13H5z M9 8V6a3 3 0 0 1 6 0v2',home:'M3 11l9-8 9 8 M6 10v11h12V10',close:'M6 6l12 12 M18 6L6 18',down:'M6 9l6 6 6-6',right:'M9 6l6 6-6 6',edit:'M4 20h4L19 9l-4-4L4 16z M13 7l4 4',trash:'M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 11v6 M14 11v6',transfer:'M3 8h17l-4-4 M21 16H4l4 4'};
 const icon=k=>`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[k]||paths.wallet}"/></svg>`;
 const opts=arr=>arr.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join('');
 const navs=['Overview','Transactions','Budgets','Insights'];
@@ -38,7 +38,7 @@ async function write(action,b){
   const d=demoDB();
   if(action==='entry'&&!d.rows.some(r=>r.id===b.id))d.rows.push(b);
   if(action==='update')d.rows=d.rows.map(r=>r.id===b.id?b:r);
-  if(action==='remove')d.rows=d.rows.filter(r=>r.id!==b.id);
+  if(action==='remove')d.rows=d.rows.filter(r=>b.receipt?r.receipt!==b.receipt:r.id!==b.id);
   if(action==='limit'){d.limits=d.limits.filter(l=>!(l.month===b.month&&l.level===b.level&&l.category===b.category));d.limits.push(b);}
   if(action==='category'&&!d.catalog.some(r=>r.category===b.category&&r.subcategory===b.subcategory))d.catalog.push(b);
   localStorage.setItem(demoKey,JSON.stringify(d));
@@ -66,9 +66,31 @@ function pie(s){
   const stops=ranked.map((r,i)=>{const start=pos;pos+=r[1]*100/s.spent;return `${colors[i]} ${start}% ${pos}%`;});
   return `<div class="piearea"><div class="pie" style="background:conic-gradient(${stops.join(',')})"><div class="piecenter"><span>Spent</span><b>${cash(s.spent,false)}</b></div></div><div class="legend">${ranked.map(([name,v],i)=>`<div class="legendrow"><span class="dot" style="--swatch:${colors[i]}"></span><span>${esc(name)}</span><b>${Math.round(v/s.spent*100)}%</b></div>`).join('')}</div></div>`;
 }
-function table(rows){
+let openReceipts=new Set();
+function groupRows(rows){
+  const out=[],seen=new Map();
+  for(const r of rows){
+    if(!r.receipt){out.push({rows:[r]});continue;}
+    let g=seen.get(r.receipt);
+    if(!g){g={receipt:r.receipt,rows:[]};seen.set(r.receipt,g);out.push(g);}
+    g.rows.push(r);
+  }
+  return out;
+}
+const storeOf=rows=>{const p=rows.map(r=>r.description.includes(' · ')?r.description.split(' · ')[0]:'');return p[0]&&p.every(x=>x===p[0])?p[0]:'Receipt';};
+const itemName=r=>r.receipt&&r.description.includes(' · ')?r.description.split(' · ').slice(1).join(' · '):r.description;
+function entryRow(r,sub=false){
+  return `<tr class="${sub?'sub':''}"><td><div class="desc"><span class="ico">${icon(r.kind==='expense'?(r.category==='Rent'?'home':'bag'):r.kind==='income'?'income':'transfer')}</span><div><b>${esc(sub?itemName(r):r.description)}</b><small>${r.kind==='expense'?esc(r.category)+' · '+esc(r.subcategory):r.kind==='income'?'Income':'Contribution to shared wallet'}</small></div></div></td><td class="optional">${sub?'':dateLabel(r.date)}</td><td><span class="pill tag${esc(r.owner||r.person)}">${esc(r.owner||r.person)}</span>${r.kind==='expense'&&!sub?`<div class="small">${esc(r.person)+' paid'}</div>`:''}</td><td class="amount ${r.kind==='income'?'income':''}">${r.kind==='expense'?'−':r.kind==='income'?'+':''}${cash(r.cents)}</td><td class="rowactions"><button class="iconbtn" data-action="edit" data-id="${esc(r.id)}" aria-label="Edit ${esc(r.description)}" title="Edit">${icon('edit')}</button><button class="iconbtn" data-action="remove" data-id="${esc(r.id)}" aria-label="Delete ${esc(r.description)}" title="Delete">${icon('trash')}</button></td></tr>`;
+}
+function receiptRow(g){
+  const open=openReceipts.has(g.receipt),total=g.rows.reduce((s,r)=>s+r.cents,0);
+  const owners=[...new Set(g.rows.map(r=>r.owner))],cats=[...new Set(g.rows.map(r=>r.category))];
+  return `<tr class="receiptrow"><td><div class="desc"><button class="iconbtn toggle" data-action="toggle" data-receipt="${esc(g.receipt)}" aria-expanded="${open}" aria-label="${open?'Hide':'Show'} receipt items" title="${open?'Hide':'Show'} items">${icon(open?'down':'right')}</button><span class="ico">${icon('receipt')}</span><div><b>${esc(storeOf(g.rows))}</b><small>${g.rows.length} items · ${esc(cats.slice(0,3).join(', '))}${cats.length>3?'…':''}</small></div></div></td><td class="optional">${dateLabel(g.rows[0].date)}</td><td>${owners.map(o=>`<span class="pill tag${esc(o)}">${esc(o)}</span>`).join(' ')}<div class="small">${esc(g.rows[0].person)} paid</div></td><td class="amount">−${cash(total)}</td><td class="rowactions"><button class="iconbtn" data-action="editReceipt" data-receipt="${esc(g.receipt)}" aria-label="Edit receipt" title="Edit receipt">${icon('edit')}</button><button class="iconbtn" data-action="removeReceipt" data-receipt="${esc(g.receipt)}" aria-label="Delete receipt" title="Delete receipt">${icon('trash')}</button></td></tr>${open?g.rows.map(r=>entryRow(r,true)).join(''):''}`;
+}
+function table(rows,limit=Infinity){
   if(!rows.length)return '<p class="empty">No transactions match this view.</p>';
-  return `<div class="scroll"><table class="table"><thead><tr><th>Transaction</th><th class="optional">Date</th><th>Budget / person</th><th>Amount</th><th aria-label="Actions"></th></tr></thead><tbody>${rows.map(r=>`<tr><td><div class="desc"><span class="ico">${icon(r.kind==='expense'?(r.category==='Rent'?'home':'bag'):r.kind==='income'?'income':'transfer')}</span><div><b>${esc(r.description)}</b><small>${r.kind==='expense'?esc(r.category)+' · '+esc(r.subcategory):r.kind==='income'?'Income':'Contribution to shared wallet'}</small></div></div></td><td class="optional">${dateLabel(r.date)}</td><td><span class="pill tag${esc(r.owner||r.person)}">${esc(r.owner||r.person)}</span>${r.kind==='expense'?`<div class="small">${esc(r.person)+' paid'}</div>`:''}</td><td class="amount ${r.kind==='income'?'income':''}">${r.kind==='expense'?'−':r.kind==='income'?'+':''}${cash(r.cents)}</td><td class="rowactions"><button class="iconbtn" data-action="edit" data-id="${esc(r.id)}" aria-label="Edit ${esc(r.description)}" title="Edit">${icon('edit')}</button><button class="iconbtn" data-action="remove" data-id="${esc(r.id)}" aria-label="Delete ${esc(r.description)}" title="Delete">${icon('trash')}</button></td></tr>`).join('')}</tbody></table></div>`;
+  const groups=groupRows(rows).slice(0,limit);
+  return `<div class="scroll"><table class="table"><thead><tr><th>Transaction</th><th class="optional">Date</th><th>Budget / person</th><th>Amount</th><th aria-label="Actions"></th></tr></thead><tbody>${groups.map(g=>g.receipt&&g.rows.length>1?receiptRow(g):g.rows.map(r=>entryRow(r)).join('')).join('')}</tbody></table></div>`;
 }
 const panelTitle=(title,sub='',action='')=>`<div class="panelhead"><div><h2>${title}</h2>${sub?`<p class="muted">${sub}</p>`:''}</div>${action}</div>`;
 function render(){
@@ -78,7 +100,7 @@ function render(){
   const s=summary(data.rows,data.limits);
   const add=btn('scan','Scan receipt','scan')+btn('add','Add transaction','plus','primary');
   let view='';
-  if(page==='Overview')view=heading('Wallet overview',add)+`<div class="kpis">${card('Income left this month',s.net,'Income minus household spending','wallet','dark')}${card('Pooled income',s.income,'From both partners','income')}${card('Total spending',s.spent,'Shared and personal expenses','expense')}</div><div class="grid"><section class="panel">${panelTitle('Spending breakdown','By expense category')}${pie(s)}</section><section class="panel">${panelTitle('Budget pulse','Monthly spending against your limits',btn('budgets','Manage','','textbtn'))}${ownerMeters(s)}</section></div><section class="panel">${panelTitle('Recent transactions','',btn('transactions','View all','','textbtn'))}${table(data.rows.slice(0,5))}</section>${members(s)}`;
+  if(page==='Overview')view=heading('Wallet overview',add)+`<div class="kpis">${card('Income left this month',s.net,'Income minus household spending','wallet','dark')}${card('Pooled income',s.income,'From both partners','income')}${card('Total spending',s.spent,'Shared and personal expenses','expense')}</div><div class="grid"><section class="panel">${panelTitle('Spending breakdown','By expense category')}${pie(s)}</section><section class="panel">${panelTitle('Budget pulse','Monthly spending against your limits',btn('budgets','Manage','','textbtn'))}${ownerMeters(s)}</section></div><section class="panel">${panelTitle('Recent transactions','',btn('transactions','View all','','textbtn'))}${table(data.rows,5)}</section>${members(s)}`;
   if(page==='Transactions')view=heading('Transactions',add)+`<section class="panel"><div class="toolrow"><input type="search" id="query" aria-label="Search transactions" placeholder="Search transactions" value="${esc(search)}"><select aria-label="Filter by transaction type" id="filter">${opts(['All','Expense','Income'])}</select></div><div id="entries"></div></section>${members(s)}`;
   if(page==='Budgets')view=heading('Monthly budgets',btn('category','Add category','plus')+btn('limit','Set a limit','wallet','primary'))+`<div class="grid"><section class="panel">${panelTitle('Shared & personal','Each expense uses one of these three budgets.')}${ownerMeters(s)}</section><section class="panel">${panelTitle('Category limits','Category limits track the same spending by purpose.')}${data.limits.filter(l=>l.level==='category').map(l=>meter(l.category,s.byCategory[l.category]||0,l.cents)).join('')||'<p class="empty">Set a category limit for this month.</p>'}</section></div><section class="panel">${panelTitle('Expense categories')}${keys().map(c=>`<div class="insight"><b>${esc(c)}</b><div class="small">${data.catalog.filter(r=>r.category===c).map(r=>esc(r.subcategory)).join(' · ')}</div></div>`).join('')}</section>`;
   if(page==='Insights')view=heading('Spending insights','')+`<section class="panel listpanel">${panelTitle('Monthly snapshot',esc(monthName()))}${ownerMeters(s)}<p class="muted">Combined income ${cash(s.income)} · Spending ${cash(s.spent)} · Net ${cash(s.net)}</p></section><section class="panel">${panelTitle('Budget advice','Generate suggestions from this month’s totals and limits.')}<p class="muted">${demo?'You’re viewing sample data. AI advice is available in the connected wallet.':cfg.ai?'Only monthly amounts, budget names and limits are sent to the AI provider.':'Add the AI provider key to enable suggestions.'}</p>${!demo&&cfg.ai?`<button class="primary" data-action="advise" ${busyAI||!data.rows.length?'disabled':''}>${icon('spark')}${busyAI?'Generating…':'Generate advice'}</button>`:''}<div aria-live="polite">${(tips||[]).map(t=>`<div class="insight">${esc(t)}</div>`).join('')}</div></section>`;
@@ -114,15 +136,15 @@ function entryForm(draft=null,image=null,note='',receiptId=null,payer=who,existi
   cats(draft?.category||(!review?'Groceries':''),draft?.subcategory);n.category.onchange=()=>subs();n.owner.onchange=()=>cats(n.owner.value==='Shared'?'Groceries':n.owner.value+'’s expenses');
   if(n.kind)n.kind.onchange=()=>{const expense=n.kind.value==='expense';el('expenseFields').hidden=!expense;el('expenseFields').querySelectorAll('select').forEach(x=>x.disabled=!expense);el('personLabel').textContent=expense?'Recorded payer':n.kind.value==='income'?'Income received by':'Contributed by';};
   if(edit&&n.kind){n.kind.value=existing.kind;n.kind.onchange();}
-  bindSave(async(f,v)=>{const kind=v.get('kind')||'expense',expense=kind==='expense';const b={id,kind,date:v.get('date'),person:v.get('person'),description:v.get('description').trim(),cents:cents(v.get('amount')),category:expense?v.get('category'):null,subcategory:expense?v.get('subcategory'):null,owner:expense?v.get('owner'):null};if(!b.description)throw Error('Enter a description.');await write(edit?'update':'entry',b);month=b.date.slice(0,7);},edit?'Transaction updated.':'Saved to your wallet.');
+  bindSave(async(f,v)=>{const kind=v.get('kind')||'expense',expense=kind==='expense';const b={id,kind,date:v.get('date'),person:v.get('person'),description:v.get('description').trim(),cents:cents(v.get('amount')),category:expense?v.get('category'):null,subcategory:expense?v.get('subcategory'):null,owner:expense?v.get('owner'):null,...(edit&&existing.receipt&&expense?{receipt:existing.receipt}:{})};if(!b.description)throw Error('Enter a description.');await write(edit?'update':'entry',b);month=b.date.slice(0,7);},edit?'Transaction updated.':'Saved to your wallet.');
 }
 async function idFor(base,key){
   const h=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(base+':'+key)));
   const x=Array.from(h.slice(0,16),v=>v.toString(16).padStart(2,'0')).join('');
   return [x.slice(0,8),x.slice(8,12),'4'+x.slice(13,16),'8'+x.slice(17,20),x.slice(20)].join('-');
 }
-function receiptForm(draft,image,receiptId,payer){
-  modal('Review receipt',`<form id="form" class="form">${image?`<img class="receiptPreview" alt="Receipt under review" src="${image}">`:''}<div class="receiptNote">${esc(draft.note||'Check each item, then save.')}</div><div class="pair">${field('Date',`<input name="date" type="date" min="1900-01-01" max="2199-12-31" required value="${esc(draft.date)}">`)}${field('Recorded payer',select('person',people))}</div><div id="items" class="items"></div><button type="button" id="addItem">${icon('plus')}Add item</button><div class="itemtotal" id="itemTotal"></div>${errorBox}<button class="primary" type="submit" id="saveItems">Save expenses</button></form>`);
+function receiptForm(draft,image,receiptId,payer,existing=null){
+  modal(existing?'Edit receipt':'Review receipt',`<form id="form" class="form">${image?`<img class="receiptPreview" alt="Receipt under review" src="${image}">`:''}<div class="receiptNote">${esc(draft.note||'Check each item, then save.')}</div><div class="pair">${field('Date',`<input name="date" type="date" min="1900-01-01" max="2199-12-31" required value="${esc(draft.date)}">`)}${field('Recorded payer',select('person',people))}</div><div id="items" class="items"></div><button type="button" id="addItem">${icon('plus')}Add item</button><div class="itemtotal" id="itemTotal"></div>${errorBox}<button class="primary" type="submit" id="saveItems">Save expenses</button></form>`);
   const f=el('form'),box=el('items');f.elements.person.value=payer||people[0];
   const total=()=>{const rows=[...box.children];const sum=rows.reduce((s,r)=>{const v=Number(r.querySelector('[name=amount]').value);return s+(v>0?Math.round(v*100):0);},0);el('itemTotal').textContent=`${rows.length} item${rows.length===1?'':'s'} · total ${cash(sum)}`+(draft.fx?` (receipt: ${draft.fx.currency} ${(draft.fx.original/100).toFixed(2)})`:'');el('saveItems').textContent=rows.length>1?`Save ${rows.length} expenses`:'Save expense';};
   function addRow(it={},key=crypto.randomUUID()){
@@ -138,7 +160,7 @@ function receiptForm(draft,image,receiptId,payer){
     q('amount').oninput=total;
     d.querySelector('[data-remove]').onclick=()=>{d.remove();total();};
   }
-  (draft.items||[]).forEach((it,i)=>addRow(it,String(i)));
+  (draft.items||[]).forEach((it,i)=>addRow(it,it.id||String(i)));
   el('addItem').onclick=()=>{addRow({owner:'Shared',category:'Groceries'});total();};
   total();
   bindSave(async(f,v)=>{
@@ -149,11 +171,18 @@ function receiptForm(draft,image,receiptId,payer){
       const q=n=>r.querySelector(`[name=${n}]`),description=q('description').value.trim();
       if(!description)throw Error('Enter a description for each item.');
       if(!q('category').value||!q('subcategory').value)throw Error('Choose a category for each item.');
-      list.push({id:/^\d+$/.test(r.dataset.key)?await idFor(receiptId,r.dataset.key):r.dataset.key,kind:'expense',date,person,description,cents:cents(q('amount').value),owner:q('owner').value,category:q('category').value,subcategory:q('subcategory').value});
+      list.push({id:/^\d+$/.test(r.dataset.key)?await idFor(receiptId,r.dataset.key):r.dataset.key,kind:'expense',date,person,description,cents:cents(q('amount').value),owner:q('owner').value,category:q('category').value,subcategory:q('subcategory').value,receipt:receiptId});
     }
-    for(const b of list)await write('entry',b);
+    const known=new Set((existing||[]).map(r=>r.id));
+    for(const b of list)await write(known.has(b.id)?'update':'entry',b);
+    for(const id of known)if(!list.some(b=>b.id===id))await write('remove',{id});
     month=date.slice(0,7);
-  },'Receipt saved to your wallet.');
+  },existing?'Receipt updated.':'Receipt saved to your wallet.');
+}
+function removeReceiptForm(rows){
+  const total=rows.reduce((s,r)=>s+r.cents,0);
+  modal('Delete receipt?',`<form id="form" class="form"><p><b>${esc(storeOf(rows))}</b> · ${dateLabel(rows[0].date)} · ${rows.length} items · ${cash(total)}</p><p class="muted">This removes the receipt and all its items for both of you. You can’t undo this.</p>${errorBox}<div class="pair"><button type="button" data-action="close">Cancel</button><button class="primary danger" type="submit">Delete receipt</button></div></form>`);
+  bindSave(async()=>write('remove',{receipt:rows[0].receipt}),'Receipt deleted.');
 }
 function removeForm(r){
   modal('Delete transaction?',`<form id="form" class="form"><p><b>${esc(r.description)}</b> · ${dateLabel(r.date)} · ${cash(r.cents)}</p><p class="muted">This removes it from the wallet for both of you. You can’t undo this.</p>${errorBox}<div class="pair"><button type="button" data-action="close">Cancel</button><button class="primary danger" type="submit">Delete</button></div></form>`);
@@ -190,7 +219,7 @@ function scanForm(){
       if(ai){b.textContent='Reading receipt…';try{draft=await api('receipt',{image:img});note=draft.note||'Check the suggested fields and choose whose budget to use.';}catch(x){note=x.message+' You can enter the details below.';}}
       if(f!==el('scanForm')||!el('dialog').open)return;
       if(draft.autoSave){
-        for(const [i,it] of draft.items.entries())await write('entry',{id:await idFor(receiptId,String(i)),kind:'expense',person:payer,owner:it.owner,date:draft.date,description:it.description,category:it.category,subcategory:it.subcategory,cents:it.cents});
+        for(const [i,it] of draft.items.entries())await write('entry',{id:await idFor(receiptId,String(i)),kind:'expense',person:payer,owner:it.owner,date:draft.date,description:it.description,category:it.category,subcategory:it.subcategory,cents:it.cents,receipt:receiptId});
         const sum=draft.items.reduce((s,it)=>s+it.cents,0),n=draft.items.length;
         month=draft.date.slice(0,7);tips=null;el('dialog').close();await refresh();toast(`${n} expense${n===1?'':'s'} recorded from ${draft.merchant||'the receipt'} · ${cash(sum)}`);return;
       }
@@ -206,6 +235,9 @@ document.addEventListener('click',async e=>{
     case 'add':entryForm();break;
     case 'edit':{const r=data.rows.find(x=>x.id===b.dataset.id);if(r)entryForm(null,null,'',null,who,r);break;}
     case 'remove':{const r=data.rows.find(x=>x.id===b.dataset.id);if(r)removeForm(r);break;}
+    case 'toggle':{const id=b.dataset.receipt;openReceipts.has(id)?openReceipts.delete(id):openReceipts.add(id);if(page==='Transactions')drawEntries();else render();break;}
+    case 'editReceipt':{const rows=data.rows.filter(x=>x.receipt===b.dataset.receipt);if(rows.length)receiptForm({date:rows[0].date,note:'Change any item, add or remove items, then save.',items:rows.map(r=>({id:r.id,description:r.description,cents:r.cents,owner:r.owner,category:r.category,subcategory:r.subcategory}))},null,b.dataset.receipt,rows[0].person,rows);break;}
+    case 'removeReceipt':{const rows=data.rows.filter(x=>x.receipt===b.dataset.receipt);if(rows.length)removeReceiptForm(rows);break;}
     case 'scan':scanForm();break;
     case 'limit':limitForm();break;
     case 'category':categoryForm();break;

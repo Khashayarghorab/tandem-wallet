@@ -13,3 +13,8 @@ button.danger:hover{background:#94503b}
 .itemhead input{flex:1;min-width:0}
 .itemgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .itemtotal{font-weight:650;text-align:right;font-variant-numeric:tabular-nums}
+.receiptrow td{background:#f6f8f2}
+.toggle{padding:2px;margin-right:-4px}
+.table tr.sub td:first-child{padding-left:38px}
+.table tr.sub td{font-size:13px;background:#fcfdfb}
+.table tr.sub .ico{transform:scale(.85)}
