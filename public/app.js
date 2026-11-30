@@ -145,12 +145,12 @@ async function idFor(base,key){
   return [x.slice(0,8),x.slice(8,12),'4'+x.slice(13,16),'8'+x.slice(17,20),x.slice(20)].join('-');
 }
 function receiptForm(draft,image,receiptId,payer,existing=null){
-  modal(existing?'Edit receipt':'Review receipt',`<form id="form" class="form">${image?`<img class="receiptPreview" alt="Receipt under review" src="${image}">`:''}<div class="receiptNote">${esc(draft.note||'Check each item, then save.')}</div><div class="pair">${field('Date',`<input name="date" type="date" min="1900-01-01" max="2199-12-31" required value="${esc(draft.date)}">`)}${field('Recorded payer',select('person',people))}</div><div id="items" class="items"></div><button type="button" id="addItem">${icon('plus')}Add item</button><div class="itemtotal" id="itemTotal"></div>${errorBox}<button class="primary" type="submit" id="saveItems">Save expenses</button></form>`);
+  modal(existing?'Edit receipt':draft.statement?'Review statement':'Review receipt',`<form id="form" class="form">${image?`<img class="receiptPreview" alt="Receipt under review" src="${image}">`:''}<div class="receiptNote">${esc(draft.note||'Check each item, then save.')}</div><div class="pair">${draft.statement?'':field('Date',`<input name="date" type="date" min="1900-01-01" max="2199-12-31" required value="${esc(draft.date)}">`)}${field('Recorded payer',select('person',people))}</div><div id="items" class="items"></div><button type="button" id="addItem">${icon('plus')}Add item</button><div class="itemtotal" id="itemTotal"></div>${errorBox}<button class="primary" type="submit" id="saveItems">Save expenses</button></form>`);
   const f=el('form'),box=el('items');f.elements.person.value=payer||people[0];
   const total=()=>{const rows=[...box.children];const sum=rows.reduce((s,r)=>{const v=Number(r.querySelector('[name=amount]').value);return s+(v>0?Math.round(v*100):0);},0);el('itemTotal').textContent=`${rows.length} item${rows.length===1?'':'s'} · total ${cash(sum)}`+(draft.fx?` (receipt: ${draft.fx.currency} ${(draft.fx.original/100).toFixed(2)})`:'');el('saveItems').textContent=rows.length>1?`Save ${rows.length} expenses`:'Save expense';};
   function addRow(it={},key=crypto.randomUUID()){
     const d=document.createElement('div');d.className='itemrow';d.dataset.key=key;
-    d.innerHTML=`<div class="itemhead"><input name="description" maxlength="120" required aria-label="Item description" value="${esc(it.description)}"><button type="button" class="iconbtn" data-remove aria-label="Remove item" title="Remove item">${icon('trash')}</button></div><div class="itemgrid">${field('Amount (CAD)',`<input name="amount" type="number" min=".01" step=".01" max="99999999.99" inputmode="decimal" required value="${it.cents?(it.cents/100).toFixed(2):''}">`)}${field(it.owner?'Whose budget?':'<span class="over">Check budget</span>',select('owner',['Shared',...people]))}${field('Category','<select name="category" required></select>')}${field('Subcategory','<select name="subcategory" required></select>')}</div>${it.note?`<div class="small">${esc(it.note)}</div>`:''}`;
+    d.innerHTML=`<div class="itemhead"><input name="description" maxlength="120" required aria-label="Item description" value="${esc(it.description)}"><button type="button" class="iconbtn" data-remove aria-label="Remove item" title="Remove item">${icon('trash')}</button></div><div class="itemgrid">${draft.statement?field('Date',`<input name="date" type="date" min="1900-01-01" max="2199-12-31" required value="${esc(it.date||draft.date||'')}">`):''}${field('Amount (CAD)',`<input name="amount" type="number" min=".01" step=".01" max="99999999.99" inputmode="decimal" required value="${it.cents?(it.cents/100).toFixed(2):''}">`)}${field(it.owner?'Whose budget?':'<span class="over">Check budget</span>',select('owner',['Shared',...people]))}${field('Category','<select name="category" required></select>')}${field('Subcategory','<select name="subcategory" required></select>')}</div>${it.note?`<div class="small">${esc(it.note)}</div>`:''}`;
     box.append(d);
     const q=n=>d.querySelector(`[name=${n}]`);
     const subs=v=>{const a=data.catalog.filter(r=>r.category===q('category').value).map(r=>r.subcategory);q('subcategory').innerHTML=opts(a);if(a.includes(v))q('subcategory').value=v;};
@@ -162,23 +162,25 @@ function receiptForm(draft,image,receiptId,payer,existing=null){
     d.querySelector('[data-remove]').onclick=()=>{d.remove();total();};
   }
   (draft.items||[]).forEach((it,i)=>addRow(it,it.id||String(i)));
-  el('addItem').onclick=()=>{addRow({owner:'Shared',category:'Groceries'});total();};
+  el('addItem').onclick=()=>{addRow({owner:'Shared',category:'Groceries',date:draft.date});total();};
   total();
   bindSave(async(f,v)=>{
     const rows=[...box.children];if(!rows.length)throw Error('Add at least one item.');
-    const date=v.get('date'),person=v.get('person');
+    const person=v.get('person');
     const list=[];
     for(const r of rows){
       const q=n=>r.querySelector(`[name=${n}]`),description=q('description').value.trim();
       if(!description)throw Error('Enter a description for each item.');
       if(!q('category').value||!q('subcategory').value)throw Error('Choose a category for each item.');
-      list.push({id:/^\d+$/.test(r.dataset.key)?await idFor(receiptId,r.dataset.key):r.dataset.key,kind:'expense',date,person,description,cents:cents(q('amount').value),owner:q('owner').value,category:q('category').value,subcategory:q('subcategory').value,receipt:receiptId});
+      const date=draft.statement?q('date').value:v.get('date');
+      if(!date)throw Error('Enter a date for each item.');
+      list.push({id:/^\d+$/.test(r.dataset.key)?await idFor(receiptId,r.dataset.key):r.dataset.key,kind:'expense',date,person,description,cents:cents(q('amount').value),owner:q('owner').value,category:q('category').value,subcategory:q('subcategory').value,...(draft.statement?{}:{receipt:receiptId})});
     }
     const known=new Set((existing||[]).map(r=>r.id));
     for(const b of list)await write(known.has(b.id)?'update':'entry',b);
     for(const id of known)if(!list.some(b=>b.id===id))await write('remove',{id});
-    month=date.slice(0,7);
-  },existing?'Receipt updated.':'Receipt saved to your wallet.');
+    month=list.map(b=>b.date).sort().pop().slice(0,7);
+  },existing?'Receipt updated.':draft.statement?`${list.length} transactions saved.`:'Receipt saved to your wallet.');
 }
 function removeReceiptForm(rows){
   const total=rows.reduce((s,r)=>s+r.cents,0);
@@ -209,7 +211,7 @@ async function readPhoto(file){
 }
 function scanForm(){
   const ai=!demo&&cfg.ai;
-  modal('Scan a receipt',`<form id="scanForm" class="form"><p class="muted">${ai?'Each item becomes its own expense with a budget and category. Clear receipts save automatically; otherwise you review the items first.':'Choose a receipt photo and review it alongside your entry. Automatic reading requires a connected AI provider.'} Tandem stores the expense details only.</p>${field('Recorded payer',select('payer',people))}${field('Receipt photo','<input name="photo" type="file" accept="image/*" required>')}${ai?field('Note for the AI (optional)','<textarea name="hint" rows="2" maxlength="500" placeholder="Example: The shirt is for Mahnaz. Everything else is Shared."></textarea>')+`<p class="small">${data.rules?'Your saved rules are used too. ':''}Change the rules on the Budgets page.</p>`:''}${errorBox}<button type="submit" class="primary">${icon('scan')}${ai?'Scan & save clear receipts':'Open for manual review'}</button></form>`);
+  modal('Scan a receipt',`<form id="scanForm" class="form"><p class="muted">${ai?'Each item becomes its own expense with a budget and category. Clear receipts save automatically; otherwise you review the items first.':'Choose a receipt photo and review it alongside your entry. Automatic reading requires a connected AI provider.'} Tandem stores the expense details only.</p>${field('Recorded payer',select('payer',people))}${field('Receipt or card statement photo','<input name="photo" type="file" accept="image/*" required>')}${ai?field('Note for the AI (optional)','<textarea name="hint" rows="2" maxlength="500" placeholder="Example: The shirt is for Mahnaz. Everything else is Shared."></textarea>')+`<p class="small">${data.rules?'Your saved rules are used too. ':''}Change the rules on the Budgets page.</p>`:''}${errorBox}<button type="submit" class="primary">${icon('scan')}${ai?'Scan & save clear receipts':'Open for manual review'}</button></form>`);
   const f=el('scanForm');f.elements.payer.value=who||people[0];
   f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector('button');b.disabled=true;b.textContent='Opening photo…';let img;
     try{img=await readPhoto(f.elements.photo.files[0]);if(f!==el('scanForm')||!el('dialog').open)return;const payer=f.elements.payer.value;
