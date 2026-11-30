@@ -23,3 +23,19 @@ textarea{font:inherit;width:100%;border:1px solid #cdd5c9;border-radius:9px;padd
 .switch{display:flex;gap:10px;align-items:center;font-weight:600;font-size:15px;cursor:pointer}
 .switch input{width:20px;height:20px;accent-color:#244d40}
 .period{display:inline-block;margin-left:10px;font-size:14px;color:#55665a;font-weight:600}
+.catgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px;margin-top:12px}
+.catcard{background:var(--paper);border:1px solid #e3e8df;border-radius:14px;padding:16px;display:grid;gap:10px;align-content:start}
+.cathead{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.cathead h3{margin:0;font-size:17px}.cathead p{margin:2px 0 0}
+.big{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.spark{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;align-items:end}
+.spark .bar{display:flex;flex-direction:column;align-items:center;gap:3px}
+.spark .col{height:52px;width:100%;display:flex;align-items:flex-end}
+.spark i{display:block;width:100%;background:#cfdcc8;border-radius:4px 4px 0 0}
+.spark .cur i{background:#244d40}
+.spark span{font-size:11px;color:#66756b}
+.subs{display:grid;gap:6px}
+.subrow{display:grid;grid-template-columns:minmax(90px,1fr) 1.4fr auto;gap:8px;align-items:center;font-size:13px}
+.subrow .track{margin:0}
+.up{color:#ad624a}.down{color:#3d7a52}
+.catcard .textbtn{justify-self:start;padding-left:0}
