@@ -17,11 +17,13 @@ create table public.wallet_entries (
   description text not null check (length(trim(description)) between 1 and 120),
   cents bigint not null check(cents between 1 and 9999999999),
   category text, subcategory text, owner text check(owner in ('Shared','Mahnaz','Khashayar')),
+  receipt uuid,
   foreign key(category,subcategory) references public.wallet_categories,
   check ((kind='expense' and category is not null and subcategory is not null and owner is not null)
     or (kind<>'expense' and category is null and subcategory is null and owner is null))
 );
 create index wallet_entries_date on public.wallet_entries(date);
+create index wallet_entries_receipt on public.wallet_entries(receipt);
 create table public.wallet_limits (
   month text not null check(month ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'),
   category text not null check(length(trim(category)) between 1 and 64),
@@ -55,7 +57,7 @@ begin
     execute format('create policy household_access on public.%I for all to authenticated using (exists(select 1 from public.wallet_members where user_id=(select auth.uid()))) with check (exists(select 1 from public.wallet_members where user_id=(select auth.uid())))',t);
   end loop;
 end $$;
-grant update(date,kind,person,description,cents,category,subcategory,owner), delete on public.wallet_entries to authenticated;
+grant update(date,kind,person,description,cents,category,subcategory,owner,receipt), delete on public.wallet_entries to authenticated;
 grant update(cents) on public.wallet_limits to authenticated;
 -- PostgREST upsert sets the supplied key columns as well.
 grant update(month,level,category) on public.wallet_limits to authenticated;
