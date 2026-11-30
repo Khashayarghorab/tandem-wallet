@@ -1,4 +1,5 @@
-import { validMonth, validDate, people, periodRange, periodOf, addMonths, DEFAULT_MONTH, mergeLimits } from '../public/model.js';
+import { createHash } from 'node:crypto';
+import { validMonth, validDate, people, periodRange, periodOf, addMonths, DEFAULT_MONTH, mergeLimits, localDate } from '../public/model.js';
 import { receipt, insights } from '../server/ai.js';
 
 const fail=(status,message)=>{throw Object.assign(Error(message),{status});};
@@ -62,6 +63,26 @@ export function entryFields(b){
   if(receipt&&(!expense||!UUID.test(receipt))) fail(400,'Check the receipt link.');
   return {id,date,kind,person,cents,description:b.description.trim(),owner:expense?b.owner:null,category:expense?b.category:null,subcategory:expense?b.subcategory:null,...(receipt?{receipt}:{})};
 }
+// Recurring bills and income: the date of item `day` (1-28) inside budget month p (25th to 24th).
+export function occurrence(p,day){const d=String(day).padStart(2,'0');return day>=25?addMonths(p,-1)+'-'+d:p+'-'+d;}
+const stableId=s=>{const h=createHash('sha256').update(s).digest('hex');return [h.slice(0,8),h.slice(8,12),'4'+h.slice(13,16),'8'+h.slice(17,20),h.slice(20,32)].join('-');};
+// Adds every due recurring item up to today; ids are stable so two devices never add the same one twice.
+export async function materialize(token,today=localDate()){
+  const recs=await upstream(table('recurring','select=*&active=is.true'),{token}).catch(()=>[]);
+  const cur=periodOf(today);
+  for(const r of recs){
+    let p=r.last_period?addMonths(r.last_period,1):r.start_period,last=r.last_period;const rows=[];
+    for(let i=0;i<24&&p<=cur;i++,p=addMonths(p,1)){
+      const date=occurrence(p,r.day);if(date>today)break;
+      rows.push({id:stableId(r.id+'|'+p),date,kind:r.kind,person:r.person,description:r.description,cents:Number(r.cents),category:r.kind==='expense'?r.category:null,subcategory:r.kind==='expense'?r.subcategory:null,owner:r.kind==='expense'?r.owner:null});last=p;
+    }
+    if(!rows.length)continue;
+    await upstream(table('entries',''),{method:'POST',body:rows,token,headers:{Prefer:'resolution=ignore-duplicates,return=minimal'}});
+    await upstream(table('recurring','id=eq.'+r.id),{method:'PATCH',body:{last_period:last},token,headers:{Prefer:'return=minimal'}});
+  }
+}
+const getGoals=token=>upstream(table('goals','select=id,name,target_cents,saved_cents,deadline&order=created_at.asc'),{token}).catch(()=>[]);
+const getRecurring=token=>upstream(table('recurring','select=*&order=created_at.asc'),{token}).catch(()=>[]);
 const getRules=token=>upstream(table('settings','select=value&key=eq.receipt_rules'),{token}).then(r=>r?.[0]?.value||'').catch(()=>'');
 export default async function handler(req,res){
   res.setHeader('Cache-Control','no-store');
@@ -106,7 +127,11 @@ export default async function handler(req,res){
       return send(200,{});
     }
     const {token,person}=await authenticate(req,res);
-    if(b.action==='state'){const [s,rules]=await Promise.all([state(b.month,token),getRules(token)]);return send(200,{...s,rules,person});}
+    if(b.action==='state'){
+      if(validMonth(b.month)&&b.month===periodOf(localDate()))await materialize(token).catch(()=>{});
+      const [s,rules,goals,recurring]=await Promise.all([state(b.month,token),getRules(token),getGoals(token),getRecurring(token)]);
+      return send(200,{...s,rules,goals,recurring,person});
+    }
     if(b.action==='rules'){
       const rules=typeof b.rules==='string'?b.rules.trim():'';
       if(rules.length>2000)fail(400,'Keep the rules under 2000 characters.');
@@ -127,6 +152,47 @@ export default async function handler(req,res){
       const rows=await upstream(table('entries',(byReceipt?'receipt=eq.'+b.receipt:'id=eq.'+b.id)),{method:'DELETE',token,headers:{Prefer:'return=representation'}});
       if(!rows?.length)fail(404,'This transaction no longer exists. Refresh the wallet.');
       return send(200,{});
+    }
+    if(b.action==='goalSave'){
+      if(!UUID.test(String(b.id))||!label(b.name,60)||!amount(b.target_cents)||(b.deadline&&!validDate(b.deadline)))fail(400,'Check the goal name, target and date.');
+      const body={name:b.name.trim(),target_cents:b.target_cents,deadline:b.deadline||null};
+      if(b.create)await insert('goals',{id:b.id,...body,saved_cents:0});
+      else{const rows=await upstream(table('goals','id=eq.'+b.id),{method:'PATCH',body,token,headers:{Prefer:'return=representation'}});if(!rows?.length)fail(404,'This goal no longer exists.');}
+      return send(200,{});
+    }
+    if(b.action==='goalAdd'){
+      if(!UUID.test(String(b.id))||!Number.isSafeInteger(b.cents)||!b.cents||Math.abs(b.cents)>9999999999)fail(400,'Check the amount.');
+      const [g]=await upstream(table('goals','select=saved_cents&id=eq.'+b.id),{token});if(!g)fail(404,'This goal no longer exists.');
+      await upstream(table('goals','id=eq.'+b.id),{method:'PATCH',body:{saved_cents:Math.min(9999999999,Math.max(0,Number(g.saved_cents)+b.cents))},token,headers:{Prefer:'return=minimal'}});
+      return send(200,{});
+    }
+    if(b.action==='goalRemove'||b.action==='recurringRemove'){
+      if(!UUID.test(String(b.id)))fail(400,'Choose an item.');
+      const rows=await upstream(table(b.action==='goalRemove'?'goals':'recurring','id=eq.'+b.id),{method:'DELETE',token,headers:{Prefer:'return=representation'}});
+      if(!rows?.length)fail(404,'This item no longer exists.');return send(200,{});
+    }
+    if(b.action==='recurringSave'){
+      const kind=b.kind==='income'?'income':'expense',expense=kind==='expense',day=Number(b.day);
+      if(!UUID.test(String(b.id))||!label(b.description,120)||!amount(b.cents)||!people.includes(b.person)||!Number.isInteger(day)||day<1||day>28||(b.create&&!validMonth(b.start_period)))fail(400,'Check the name, amount, day and start month.');
+      if(expense){
+        if(!['Shared',...people].includes(b.owner)||!(await catalogFor(token)).some(c=>c.category===b.category&&c.subcategory===b.subcategory))fail(400,'Choose the budget and category.');
+        if(people.some(p=>b.category===p+'’s expenses'&&b.owner!==p))fail(400,'The personal category must match the expense owner.');
+      }
+      const body={kind,description:b.description.trim(),cents:b.cents,person:b.person,day,category:expense?b.category:null,subcategory:expense?b.subcategory:null,owner:expense?b.owner:null,active:b.active!==false};
+      if(b.create)await insert('recurring',{id:b.id,...body,start_period:b.start_period});
+      else{const rows=await upstream(table('recurring','id=eq.'+b.id),{method:'PATCH',body,token,headers:{Prefer:'return=representation'}});if(!rows?.length)fail(404,'This item no longer exists.');}
+      if(b.create)await materialize(token).catch(()=>{});
+      return send(200,{});
+    }
+    if(b.action==='search'){
+      const {from,to}=b;if(!validDate(from)||!validDate(to)||from>to)fail(400,'Choose a valid date range.');
+      const q=['select=*','date=gte.'+from,'date=lte.'+to,['income','expense'].includes(b.kind)?'kind=eq.'+b.kind:'kind=in.(income,expense)'];
+      if(b.category&&b.category!=='All'){if(!label(b.category))fail(400,'Choose a valid category.');q.push('category=eq.'+encodeURIComponent(b.category));}
+      if(['Shared',...people].includes(b.owner))q.push('owner=eq.'+b.owner);
+      if(people.includes(b.person))q.push('person=eq.'+b.person);
+      const text=String(b.text||'').replace(/[^\p{L}\p{N} .'\-]/gu,'').trim().slice(0,60);
+      if(text)q.push('description=ilike.'+encodeURIComponent('*'+text+'*'));
+      return send(200,{rows:await allRows('entries',q.join('&')+'&order=date.desc,id.asc',token)});
     }
     if(b.action==='category'){
       if(!label(b.category)||!label(b.subcategory))fail(400,'Enter both names using up to 64 characters.');
