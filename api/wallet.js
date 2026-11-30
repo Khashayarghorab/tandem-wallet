@@ -7,7 +7,7 @@ const cookies=req=>Object.fromEntries((req.headers.cookie||'').split(';').map(s=
 async function upstream(path,{token,method='GET',body,headers={}}={}){
   const r=await fetch(process.env.SUPABASE_URL.replace(/\/$/,'')+path,{method,headers:{apikey:process.env.SUPABASE_PUBLISHABLE_KEY,...(token?{Authorization:'Bearer '+token}:{}),'Content-Type':'application/json',...headers},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(15000)});
   if(!r.ok){
-    if(r.status===403&&path.startsWith('/rest/')) fail(403,'The database does not allow this change yet. Run db/receipts.sql once in the Supabase SQL editor, then try again.');
+    if(r.status===403&&path.startsWith('/rest/')) fail(403,'The database does not allow this change yet. Run db/update.sql once in the Supabase SQL editor, then try again.');
     if(r.status===401||r.status===403) fail(401,'Sign in again to continue.');
     if(r.status===429) fail(429,'Too many requests. Try again shortly.');
     if(path.startsWith('/auth/')&&r.status===400) fail(401,'Check your sign-in details and try again.');
@@ -62,6 +62,7 @@ export function entryFields(b){
   if(receipt&&(!expense||!UUID.test(receipt))) fail(400,'Check the receipt link.');
   return {id,date,kind,person,cents,description:b.description.trim(),owner:expense?b.owner:null,category:expense?b.category:null,subcategory:expense?b.subcategory:null,...(receipt?{receipt}:{})};
 }
+const getRules=token=>upstream(table('settings','select=value&key=eq.receipt_rules'),{token}).then(r=>r?.[0]?.value||'').catch(()=>'');
 export default async function handler(req,res){
   res.setHeader('Cache-Control','no-store');
   const send=(code,v)=>{res.statusCode=code;res.setHeader('Content-Type','application/json');res.end(JSON.stringify(v));};
@@ -105,7 +106,13 @@ export default async function handler(req,res){
       return send(200,{});
     }
     const {token,person}=await authenticate(req,res);
-    if(b.action==='state') return send(200,{...await state(b.month,token),person});
+    if(b.action==='state'){const [s,rules]=await Promise.all([state(b.month,token),getRules(token)]);return send(200,{...s,rules,person});}
+    if(b.action==='rules'){
+      const rules=typeof b.rules==='string'?b.rules.trim():'';
+      if(rules.length>2000)fail(400,'Keep the rules under 2000 characters.');
+      await upstream(table('settings',''),{method:'POST',token,body:{key:'receipt_rules',value:rules},headers:{Prefer:'resolution=merge-duplicates,return=minimal'}});
+      return send(200,{rules});
+    }
     const insert=(name,body,prefer='return=minimal')=>upstream(table(name,''),{method:'POST',body,token,headers:{Prefer:prefer}});
     if(b.action==='entry'){await insert('entries',entryFields(b),'resolution=ignore-duplicates,return=minimal');return send(200,{});}
     if(b.action==='update'){
@@ -130,7 +137,11 @@ export default async function handler(req,res){
       if(b.level==='owner'?!['Shared',...people].includes(b.category):!(await catalogFor(token)).some(c=>c.category===b.category))fail(400,'Choose a valid budget.');
       await insert('limits',{month:b.month,category:b.category,level:b.level,cents:b.cents},'resolution=merge-duplicates,return=minimal');return send(200,{});
     }
-    if(b.action==='receipt')return send(200,await receipt(b.image,await catalogFor(token)));
+    if(b.action==='receipt'){
+      const hint=typeof b.hint==='string'?b.hint.trim().slice(0,500):'';
+      const [catalog,rules,history]=await Promise.all([catalogFor(token),getRules(token),upstream(table('entries','select=description,category,subcategory,owner&kind=eq.expense&order=date.desc,id.asc&limit=400'),{token}).catch(()=>[])]);
+      return send(200,await receipt(b.image,catalog,{hint,rules,history}));
+    }
     if(b.action==='insights'){const s=await state(b.month,token);return send(200,await insights(s.rows,s.limits,b.month));}
     fail(400,'Unknown action.');
   }catch(e){send(e.status||500,{error:e.status?e.message:'The request could not be completed. Try again.'});}
