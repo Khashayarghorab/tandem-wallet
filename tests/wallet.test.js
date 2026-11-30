@@ -101,3 +101,17 @@ test('Receipt prices with currency symbols are still read',async t=>{
   const s=await receipt('data:image/jpeg;base64,AAAA',[{category:'Groceries',subcategory:'Food'}]);
   assert.equal(s.items.length,1);assert.equal(s.items[0].cents,null);assert.equal(s.autoSave,false);
 });
+test('Discount lines are subtracted from the item above them',async t=>{
+  process.env.OPENAI_API_KEY='test-only';
+  t.mock.method(globalThis,'fetch',async()=>Response.json({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify({merchant:'Costco',date:'2026-11-20',currency:'CAD',subtotal:'',tax:'0.00',total:'20.00',clear:true,note:'',items:[
+    {raw:'BERRIES',name:'Mixed berries',amount:'12.99',category:'Groceries',subcategory:'Food',owner:'Shared',note:''},
+    {raw:'TPD/BERRIES',name:'Fruit discount',amount:'-3.00',category:'Groceries',subcategory:'Food',owner:'Shared',note:''},
+    {raw:'BREAD',name:'Bread',amount:'$8.01',category:'Groceries',subcategory:'Food',owner:'Shared',note:''},
+    {raw:'COUPON',name:'Coupon',amount:'3.00',category:'Groceries',subcategory:'Food',owner:'Shared',note:''},
+    {raw:'MILK',name:'Milk',amount:'5.00',category:'Groceries',subcategory:'Food',owner:'Shared',note:''}]})}]}]}));
+  const r=await receipt('data:image/jpeg;base64,AAAA',[{category:'Groceries',subcategory:'Food'}]);
+  assert.deepEqual(r.items.map(i=>i.description),['Costco · Mixed berries','Costco · Bread','Costco · Milk']);
+  assert.deepEqual(r.items.map(i=>i.cents),[999,501,500]);
+  assert.match(r.items[0].note,/3\.00 discount/);
+  assert.equal(r.autoSave,true);
+});
