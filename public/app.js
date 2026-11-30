@@ -5,7 +5,7 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const paths={plus:'M12 5v14 M5 12h14',scan:'M3 8V4h4 M17 4h4v4 M21 16v4h-4 M7 20H3v-4 M6 12h12',income:'M6 7l9 9 M8 16h7V9',expense:'M6 17l9-9 M8 8h7v7',wallet:'M3 7h17v13H3z M4 7V5l13-2v4 M16 11h5v5h-5z',people:'M5 19c0-4 2-6 6-6s6 2 6 6 M8 7a3 3 0 1 0 6 0 3 3 0 1 0-6 0 M17 7q4 0 3 4 M18 14q4 1 4 5',receipt:'M5 3l2 1 2-1 3 1 3-1 2 1 2-1v18l-3-2-4 2-4-2-3 2z M8 8h8 M8 12h6',spark:'M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z',bag:'M4 8h16l-1 13H5z M9 8V6a3 3 0 0 1 6 0v2',home:'M3 11l9-8 9 8 M6 10v11h12V10',close:'M6 6l12 12 M18 6L6 18',down:'M6 9l6 6 6-6',right:'M9 6l6 6-6 6',edit:'M4 20h4L19 9l-4-4L4 16z M13 7l4 4',trash:'M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 11v6 M14 11v6',transfer:'M3 8h17l-4-4 M21 16H4l4 4'};
 const icon=k=>`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[k]||paths.wallet}"/></svg>`;
 const opts=arr=>arr.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join('');
-const navs=['Overview','Transactions','Categories','History','Budgets','Insights','Settings'];
+const navs=['Overview','Transactions','Categories','History','Reports','Budgets','Insights','Settings'];
 let page='Overview',month=periodOf(localDate()),data={rows:[],catalog:[],limits:[]},cfg={},demo=false,who='',ready=false,rev=0,tips=null,filter='All',search='',busyAI=false;
 const keys=()=>[...new Set(data.catalog.map(r=>r.category))].sort();
 const monthName=()=>periodLabel(month);
@@ -50,7 +50,7 @@ async function refresh(first=false){
   trendCache={};histCache={};
   const ticket=++rev;
   let next;
-  if(demo){const d=demoDB();next={catalog:d.catalog,rows:d.rows.filter(r=>inPeriod(r.date,month)),limits:mergeLimits(d.limits,month)};}
+  if(demo){const d=demoDB();next={catalog:d.catalog,rows:d.rows.filter(r=>inPeriod(r.date,month)),limits:mergeLimits(d.limits,month),goals:d.goals||[],recurring:d.recurring||[]};}
   else next=await api('state',{month});
   if(ticket!==rev)return;
   data={...next,rows:next.rows.filter(r=>r.kind!=='transfer')};who=next.person||'Khashayar';ready=true;if(first)page=navs.find(n=>'#'+n.toLowerCase()===location.hash)||'Overview';
@@ -62,6 +62,11 @@ async function write(action,b){
   if(action==='entry'&&!d.rows.some(r=>r.id===b.id))d.rows.push(b);
   if(action==='update')d.rows=d.rows.map(r=>r.id===b.id?b:r);
   if(action==='remove')d.rows=d.rows.filter(r=>b.receipt?r.receipt!==b.receipt:r.id!==b.id);
+  if(action==='goalSave'){d.goals??=[];const i=d.goals.findIndex(g=>g.id===b.id),g={id:b.id,name:b.name,target_cents:b.target_cents,deadline:b.deadline,saved_cents:i>=0?d.goals[i].saved_cents:0};i>=0?d.goals[i]=g:d.goals.push(g);}
+  if(action==='goalAdd'){const g=(d.goals||[]).find(g=>g.id===b.id);if(g)g.saved_cents=Math.max(0,g.saved_cents+b.cents);}
+  if(action==='goalRemove')d.goals=(d.goals||[]).filter(g=>g.id!==b.id);
+  if(action==='recurringSave'){d.recurring??=[];const i=d.recurring.findIndex(r=>r.id===b.id);i>=0?d.recurring[i]={...d.recurring[i],...b}:d.recurring.push({...b,last_period:null});}
+  if(action==='recurringRemove')d.recurring=(d.recurring||[]).filter(r=>r.id!==b.id);
   if(action==='limit'){const m=b.scope==='default'?DEFAULT_MONTH:b.month;d.limits=d.limits.filter(l=>!(l.month===m&&l.level===b.level&&l.category===b.category));d.limits.push({month:m,category:b.category,level:b.level,cents:b.cents});}
   if(action==='category'&&!d.catalog.some(r=>r.category===b.category&&r.subcategory===b.subcategory))d.catalog.push(b);
   localStorage.setItem(demoKey,JSON.stringify(d));
@@ -124,17 +129,24 @@ function render(){
   const s=summary(data.rows,data.limits);
   const add=btn('scan','Scan receipt','scan')+btn('add','Add transaction','plus','primary');
   let view='';
-  if(page==='Overview')view=heading('Wallet overview',add)+coach(s)+`<div class="kpis">${card('Income left this month',s.net,'Income minus household spending','wallet','dark')}${card('Pooled income',s.income,'From both partners','income')}${card('Total spending',s.spent,'Shared and personal expenses','expense')}</div><div class="grid"><section class="panel">${panelTitle('Spending breakdown','By expense category')}${pie(s)}</section><section class="panel">${panelTitle('Budget pulse','Monthly spending against your limits',btn('budgets','Manage','','textbtn'))}${ownerMeters(s)}${categoryMeters(s)}</section></div><section class="panel">${panelTitle('Recent transactions','',btn('transactions','View all','','textbtn'))}${table(data.rows,5)}</section>${members(s)}`;
+  if(page==='Overview')view=heading('Wallet overview',add)+alertsBox(s)+coach(s)+`<div class="kpis">${card('Income left this month',s.net,'Income minus household spending','wallet','dark')}${card('Pooled income',s.income,'From both partners','income')}${card('Total spending',s.spent,'Shared and personal expenses','expense')}</div><div class="grid"><section class="panel">${panelTitle('Spending breakdown','By expense category')}${pie(s)}</section><section class="panel">${panelTitle('Budget pulse','Monthly spending against your limits',btn('budgets','Manage','','textbtn'))}${ownerMeters(s)}${categoryMeters(s)}</section></div><section class="panel">${panelTitle('Recent transactions','',btn('transactions','View all','','textbtn'))}${table(data.rows,5)}</section>${members(s)}`;
   if(page==='Transactions')view=heading('Transactions',add)+`<section class="panel"><div class="toolrow"><input type="search" id="query" aria-label="Search transactions" placeholder="Search transactions" value="${esc(search)}"><select aria-label="Filter by transaction type" id="filter">${opts(['All','Expense','Income'])}</select></div><div id="entries"></div></section>${members(s)}`;
   if(page==='Budgets')view=heading('Monthly budgets',btn('category','Add category','plus')+btn('limit','Set a limit','wallet','primary'))+`<div class="grid"><section class="panel">${panelTitle('Shared & personal','Each expense uses one of these three budgets.')}${ownerMeters(s)}</section><section class="panel">${panelTitle('Category limits','Category limits track the same spending by purpose.')}${data.limits.filter(l=>l.level==='category').map(l=>meter(l.category,s.byCategory[l.category]||0,l.cents,l.isDefault)).join('')||'<p class="empty">Set a category limit for this month.</p>'}</section></div><section class="panel">${panelTitle('Expense categories')}${keys().map(c=>`<div class="insight"><b>${esc(c)}</b><div class="small">${data.catalog.filter(r=>r.category===c).map(r=>esc(r.subcategory)).join(' · ')}</div></div>`).join('')}</section>`;
+  if(page==='Budgets')view+=goalsSection()+recurringSection();
+  if(page==='Reports')view=heading('Reports','')+`<p class="muted">Search any dates, even across months, and download the result.</p>`+reportForm()+`<div id="reportview">${reportDone?drawReport():'<p class="empty">Choose dates and press Run report.</p>'}</div>`;
   if(page==='History')view=heading('Last 12 months','')+`<p class="muted">The 12 budget months up to ${esc(monthName())}. Click a bar to open that month.</p><div id="histview"><p class="empty">Loading history…</p></div>`;
   if(page==='Categories')view=heading('Categories','')+`<p class="muted">Spending by category for ${esc(monthName())}, compared with your usual (average of the 3 months before).</p><div id="catview" class="catgrid"><p class="empty">Loading categories…</p></div>`;
-  if(page==='Settings')view=heading('Settings','')+(demo?'':`<section class="panel">${panelTitle('Receipt AI rules','The AI follows these on every receipt scan. It also learns from items you save or edit.')}<textarea id="rulesText" class="rules" maxlength="2000" rows="6" aria-label="Receipt AI rules" placeholder="One rule per line. Examples:\nCoffee beans → Groceries / Food, Shared\nMakeup and skin care → Mahnaz’s expenses / Other\nGym supplements → Khashayar’s expenses / Health\nCostco gas → Transport / Fuel">${esc(data.rules||'')}</textarea><div class="actions">${btn('saveRules','Save rules','','primary')}</div></section>`)+`<section class="panel">${panelTitle('Duplicate check','Before saving, Tandem warns you when an expense has the same amount as another one within 3 days. This catches a receipt and a card statement for the same purchase.')}<label class="switch"><input type="checkbox" id="dupToggle" ${dupOn()?'checked':''}> Warn me about possible duplicates</label><p class="small">This setting is saved on this device.</p></section>`;
+  if(page==='Settings')view=heading('Settings','')+(demo?'':`<section class="panel">${panelTitle('Receipt AI rules','The AI follows these on every receipt scan. It also learns from items you save or edit.')}<textarea id="rulesText" class="rules" maxlength="2000" rows="6" aria-label="Receipt AI rules" placeholder="One rule per line. Examples:\nCoffee beans → Groceries / Food, Shared\nMakeup and skin care → Mahnaz’s expenses / Other\nGym supplements → Khashayar’s expenses / Health\nCostco gas → Transport / Fuel">${esc(data.rules||'')}</textarea><div class="actions">${btn('saveRules','Save rules','','primary')}</div></section>`)+`<section class="panel">${panelTitle('Duplicate check','Before saving, Tandem warns you when an expense has the same amount as another one within 3 days. This catches a receipt and a card statement for the same purchase.')}<label class="switch"><input type="checkbox" id="dupToggle" ${dupOn()?'checked':''}> Warn me about possible duplicates</label><p class="small">This setting is saved on this device.</p></section>`+`<section class="panel">${panelTitle('Alerts','Tandem warns you at the top of the Overview when a budget gets close to its limit.')}<label class="inline">Warn me when a budget reaches <select id="alertLevel">${opts(['70%','80%','90%'])}</select></label>${'Notification' in window?`<label class="switch"><input type="checkbox" id="notifyToggle" ${notifyOn()&&Notification.permission==='granted'?'checked':''}> Also show a notification on this device</label><p class="small">Notifications appear when you open Tandem and a budget passes your level. On iPhone, install Tandem on the home screen first.</p>`:'<p class="small">This browser cannot show notifications. On iPhone, install Tandem on the home screen first.</p>'}</section><section class="panel">${panelTitle('Install on your phone','Open Tandem like an app from your home screen.')}${installEvt?btn('install','Install Tandem','plus','primary'):matchMedia('(display-mode: standalone)').matches?'<p class="small">Tandem is installed on this device. ✅</p>':'<ul class="steps small"><li><b>iPhone (Safari):</b> tap Share, then “Add to Home Screen”.</li><li><b>Android (Chrome):</b> tap ⋮, then “Install app” or “Add to Home screen”.</li><li><b>Computer (Chrome/Edge):</b> click the install icon in the address bar.</li></ul>'}</section><section class="panel">${panelTitle('Backup & export','Download every transaction as a CSV file. It opens in Excel and is a full copy of your data.')}${btn('backup','Download all data','receipt','primary')}<p class="small">Tip: download a backup once a month and keep it in OneDrive. For a custom date range, use Reports.</p></section>`;
   if(page==='Insights')view=heading('Spending insights','')+`<section class="panel listpanel">${panelTitle('Monthly snapshot',esc(monthName()))}${ownerMeters(s)}<p class="muted">Combined income ${cash(s.income)} · Spending ${cash(s.spent)} · Net ${cash(s.net)}</p></section><section class="panel">${panelTitle('Budget advice','Generate suggestions from this month’s totals and limits.')}<p class="muted">${demo?'You’re viewing sample data. AI advice is available in the connected wallet.':cfg.ai?'Only monthly amounts, budget names and limits are sent to the AI provider.':'Add the AI provider key to enable suggestions.'}</p>${!demo&&cfg.ai?`<button class="primary" data-action="advise" ${busyAI||!data.rows.length?'disabled':''}>${icon('spark')}${busyAI?'Generating…':'Generate advice'}</button>`:''}<div aria-live="polite">${(tips||[]).map(t=>`<div class="insight">${esc(t)}</div>`).join('')}</div></section>`;
   el('app').innerHTML=view;
+  el('nav').querySelector('.active')?.scrollIntoView({inline:'nearest',block:'nearest'});
   el('month').onchange=async e=>{if(!validMonth(e.target.value))return;const before=month;month=e.target.value;tips=null;try{await refresh();}catch(x){month=before;render();toast(x.message);}};
   if(page==='History'){const forMonth=month;loadHistory().then(h=>{if(page==='History'&&month===forMonth&&el('histview'))el('histview').innerHTML=drawHistory(h);}).catch(x=>{if(el('histview'))el('histview').innerHTML=`<p class="empty">${esc(x.message)}</p>`;});}
   if(page==='Categories'){const forMonth=month;loadTrends().then(t=>{if(page==='Categories'&&month===forMonth&&el('catview'))el('catview').innerHTML=drawCategories(t);}).catch(x=>{if(el('catview'))el('catview').innerHTML=`<p class="empty">${esc(x.message)}</p>`;});}
+  if(page==='Overview')notifyAlerts(s);
+  if(page==='Budgets'){loadSuggestions().then(list=>{if(page==='Budgets'&&el('suggestions'))el('suggestions').innerHTML=drawSuggestions(list);}).catch(()=>{});}
+  if(page==='Reports'){const f=el('reportForm');for(const k of ['kind','category','owner','person'])f.elements[k].value=report[k];f.onsubmit=async e=>{e.preventDefault();const v=new FormData(f);Object.assign(report,{from:v.get('from'),to:v.get('to'),kind:v.get('kind'),category:v.get('category'),owner:v.get('owner'),person:v.get('person'),text:v.get('text').trim()});if(report.from>report.to){toast('The start date must be before the end date.');return;}reportDone=false;await runReport();};if(reportDone)runReport();}
+  if(page==='Settings'){const al=el('alertLevel');al.value=alertLevel()+'%';al.onchange=()=>{lsSet('tandem-alert-level',String(parseInt(al.value)));toast('Alert level saved.');};const nt=el('notifyToggle');if(nt)nt.onchange=async e=>{if(e.target.checked){const p=await Notification.requestPermission();if(p==='granted'){lsSet('tandem-notify','on');toast('Notifications are on.');}else{e.target.checked=false;toast('Notifications are blocked in your browser settings.');}}else{lsSet('tandem-notify','off');toast('Notifications are off.');}};}
   if(page==='Settings')el('dupToggle').onchange=e=>{try{localStorage.setItem(dupKey,e.target.checked?'on':'off');}catch{}toast(e.target.checked?'Duplicate check is on.':'Duplicate check is off.');};
   if(page==='Transactions'){el('filter').value=filter;el('query').oninput=e=>{search=e.target.value;drawEntries();};el('filter').onchange=e=>{filter=e.target.value;drawEntries();};drawEntries();}
 }
@@ -232,6 +244,155 @@ function coachTips(s,today=localDate()){
   });
 }
 function coach(s){if(demo)return '';return `<section class="coach" aria-label="Personal tips">${coachTips(s).map(t=>`<article class="coachcard ${t.tone}${t.person===who?' me':''}"><span class="coachname">${t.tone==='warn'?'⚠️':'💪'} For ${esc(t.person)}</span><p>${esc(t.text)}</p></article>`).join('')}</section>`;}
+// ---------- Alerts ----------
+const lsGet=(k,d)=>{try{return localStorage.getItem(k)??d;}catch{return d;}};
+const lsSet=(k,v)=>{try{localStorage.setItem(k,v);}catch{}};
+const alertLevel=()=>Number(lsGet('tandem-alert-level','80'))||80;
+const notifyOn=()=>lsGet('tandem-notify','off')==='on';
+function alertList(s){
+  const lvl=alertLevel()/100,out=[];
+  for(const l of data.limits){
+    const spent=l.level==='owner'?(s.byOwner[l.category]||0):(s.byCategory[l.category]||0),use=spent/l.cents;
+    const name=l.level==='owner'?(l.category==='Shared'?'Shared budget':`${l.category}’s budget`):l.category;
+    if(use>=1)out.push({key:l.level+':'+l.category+':over',level:'over',text:`${name} is over: ${cash(spent)} of ${cash(l.cents)} (${cash(spent-l.cents)} over).`});
+    else if(use>=lvl)out.push({key:l.level+':'+l.category+':warn',level:'warn',text:`${name} has used ${Math.round(use*100)}%: ${cash(spent)} of ${cash(l.cents)}. ${cash(l.cents-spent)} left.`});
+  }
+  for(const g of data.goals||[]){
+    if(!g.deadline||g.saved_cents>=g.target_cents)continue;
+    const days=Math.round((Date.parse(g.deadline)-Date.parse(localDate()))/864e5),need=cash(g.target_cents-g.saved_cents);
+    if(days<0)out.push({key:'goal:'+g.id+':late',level:'warn',text:`Goal “${g.name}” passed its date with ${need} still to save.`});
+    else if(days<=30)out.push({key:'goal:'+g.id+':soon',level:'warn',text:`Goal “${g.name}” is due in ${days} day${days===1?'':'s'}: ${need} still to save.`});
+  }
+  return out.sort((a,b)=>(a.level==='over'?0:1)-(b.level==='over'?0:1));
+}
+function alertsBox(s){if(demo)return '';const a=alertList(s);return a.length?`<section class="alerts" aria-label="Alerts">${a.map(x=>`<div class="alert ${x.level}"><span aria-hidden="true">${x.level==='over'?'🔴':'🟠'}</span> ${esc(x.text)}</div>`).join('')}</section>`:'';}
+function notifyAlerts(s){
+  if(demo||!notifyOn()||!('Notification' in window)||Notification.permission!=='granted'||!inPeriod(localDate(),month))return;
+  let sent={};try{sent=JSON.parse(lsGet('tandem-notified','{}'))||{};}catch{}
+  for(const x of alertList(s)){
+    const key=month+'|'+x.key;if(sent[key])continue;sent[key]=Date.now();
+    const show=()=>{try{new Notification('Tandem',{body:x.text,icon:'/icon-192.png',tag:key});}catch{}};
+    if(navigator.serviceWorker)navigator.serviceWorker.getRegistration().then(r=>r?r.showNotification('Tandem',{body:x.text,icon:'/icon-192.png',tag:key}):show()).catch(show);else show();
+  }
+  lsSet('tandem-notified',JSON.stringify(sent));
+}
+// ---------- Savings goals ----------
+const fullDate=d=>new Intl.DateTimeFormat('en-CA',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'}).format(new Date(d+'T12:00Z'));
+function goalCard(g){
+  const pct=Math.min(100,Math.round(g.saved_cents/g.target_cents*100)),left=Math.max(0,g.target_cents-g.saved_cents);
+  let plan='';
+  if(g.deadline&&left){const days=(Date.parse(g.deadline)-Date.parse(localDate()))/864e5;plan=days<0?`The date ${fullDate(g.deadline)} has passed.`:`By ${fullDate(g.deadline)}: save about ${cash(Math.ceil(left/Math.max(1,Math.ceil(days/30.44))),false)} a month.`;}
+  return `<article class="goal"><div class="cathead"><h3>${esc(g.name)}</h3><b class="big">${pct}%</b></div><div class="track"><div class="fill" style="--progress:${pct}%"></div></div><div class="small">${cash(g.saved_cents)} saved of ${cash(g.target_cents)}${left?` · ${cash(left)} to go`:' · Goal reached! 🎉'}</div>${plan?`<div class="small">${plan}</div>`:''}<div class="goalactions"><button data-action="goalMoney" data-id="${esc(g.id)}">${icon('plus')}Add money</button><button class="iconbtn" data-action="editGoal" data-id="${esc(g.id)}" title="Edit goal" aria-label="Edit ${esc(g.name)}">${icon('edit')}</button><button class="iconbtn" data-action="removeGoal" data-id="${esc(g.id)}" title="Delete goal" aria-label="Delete ${esc(g.name)}">${icon('trash')}</button></div></article>`;
+}
+function goalsSection(){const gs=data.goals||[];return `<section class="panel">${panelTitle('Savings goals','Money you put in a goal is not counted as spending.',btn('newGoal','New goal','plus','primary'))}${gs.length?`<div class="goalgrid">${gs.map(goalCard).join('')}</div>`:'<p class="empty">No goals yet. Add one, like “Trip to Iran” or “Emergency fund”.</p>'}</section>`;}
+function goalForm(g=null){
+  modal(g?'Edit goal':'New savings goal',`<form id="form" class="form">${field('Goal name',`<input name="name" maxlength="60" required value="${esc(g?.name)}" placeholder="Trip to Iran">`)}<div class="pair">${field('Target (CAD)',`<input name="target" type="number" min="1" step=".01" required value="${g?(g.target_cents/100).toFixed(2):''}">`)}${field('Target date (optional)',`<input name="deadline" type="date" min="2000-01-01" max="2199-12-31" value="${esc(g?.deadline||'')}">`)}</div>${errorBox}<button class="primary" type="submit">${g?'Save goal':'Create goal'}</button></form>`);
+  bindSave(async(f,v)=>write('goalSave',{id:g?g.id:crypto.randomUUID(),create:!g,name:v.get('name').trim(),target_cents:cents(v.get('target')),deadline:v.get('deadline')||null}),g?'Goal updated.':'Goal created.');
+}
+function goalMoneyForm(g){
+  modal('Add money to “'+g.name+'”',`<form id="form" class="form"><p class="muted">${cash(g.saved_cents)} saved of ${cash(g.target_cents)}</p>${field('Amount (CAD)','<input name="amount" type="number" min=".01" step=".01" inputmode="decimal" required>')}${field('What to do','<select name="dir"><option value="add">Add to the goal</option><option value="take">Take out of the goal</option></select>')}${errorBox}<button class="primary" type="submit">Save</button></form>`);
+  bindSave(async(f,v)=>{const c=cents(v.get('amount'));await write('goalAdd',{id:g.id,cents:v.get('dir')==='take'?-c:c});},'Goal updated.');
+}
+function removeGoalForm(g){
+  modal('Delete goal?',`<form id="form" class="form"><p><b>${esc(g.name)}</b> · ${cash(g.saved_cents)} saved of ${cash(g.target_cents)}</p><p class="muted">This only removes the goal. Your transactions do not change.</p>${errorBox}<div class="pair"><button type="button" data-action="close">Cancel</button><button class="primary danger" type="submit">Delete goal</button></div></form>`);
+  bindSave(async()=>write('goalRemove',{id:g.id}),'Goal deleted.');
+}
+// ---------- Recurring bills & income ----------
+const ordinal=n=>n+(n%10===1&&n!==11?'st':n%10===2&&n!==12?'nd':n%10===3&&n!==13?'rd':'th');
+const nextDue=r=>{const today=localDate();let p=r.last_period?addMonths(r.last_period,1):r.start_period;for(let i=0;i<3;i++,p=addMonths(p,1)){const d=r.day>=25?addMonths(p,-1)+'-'+String(r.day).padStart(2,'0'):p+'-'+String(r.day).padStart(2,'0');if(d>=today||i===2)return d;}};
+let suggestions=null;
+async function loadSuggestions(){
+  if(suggestions)return suggestions;
+  const cur=periodOf(localDate()),from=periodRange(addMonths(cur,-4)).from,to=shiftDate(periodRange(addMonths(cur,-1)).end,-1);
+  const rows=demo?demoDB().rows.filter(r=>r.date>=from&&r.date<=to):(await api('search',{from,to,kind:'All'})).rows;
+  const norm=s=>String(s).toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(),have=new Set((data.recurring||[]).map(r=>norm(r.description)));
+  const groups={};for(const r of rows){const k=r.kind+'|'+norm(r.description);(groups[k]??=[]).push(r);}
+  const out=[];
+  for(const list of Object.values(groups)){
+    const periods=new Set(list.map(r=>periodOf(r.date)));if(periods.size<3||have.has(norm(list[0].description)))continue;
+    const amounts=list.map(r=>r.cents).sort((a,b)=>a-b),med=amounts[Math.floor(amounts.length/2)];
+    if(list.length>periods.size+1||amounts.some(a=>Math.abs(a-med)>med*.15))continue;
+    const last=list.sort((a,b)=>b.date.localeCompare(a.date))[0];
+    out.push({kind:last.kind,description:last.description,cents:med,category:last.category,subcategory:last.subcategory,owner:last.owner,person:last.person,months:periods.size});
+  }
+  return suggestions=out.sort((a,b)=>b.cents-a.cents).slice(0,8);
+}
+function recurringSection(){
+  const rs=data.recurring||[];
+  const rows=rs.map(r=>`<tr><td><b>${esc(r.description)}</b><small class="block">${r.kind==='income'?'Income · '+esc(r.person):esc(r.category)+' · '+esc(r.subcategory)}</small></td><td>${ordinal(r.day)}</td><td>${r.active?esc(dateLabel(nextDue(r))):'Paused'}</td><td>${r.kind==='income'?`<span class="pill tag${esc(r.person)}">${esc(r.person)}</span>`:`<span class="pill tag${esc(r.owner)}">${esc(r.owner)}</span>`}</td><td class="amount ${r.kind==='income'?'income':''}">${r.kind==='income'?'+':'−'}${cash(r.cents)}</td><td class="rowactions"><button class="iconbtn" data-action="editRecurring" data-id="${esc(r.id)}" title="Edit" aria-label="Edit ${esc(r.description)}">${icon('edit')}</button><button class="iconbtn" data-action="removeRecurring" data-id="${esc(r.id)}" title="Delete" aria-label="Delete ${esc(r.description)}">${icon('trash')}</button></td></tr>`).join('');
+  return `<section class="panel">${panelTitle('Recurring bills & income','Added automatically every budget month on their day.',btn('newRecurring','New recurring','plus','primary'))}${rs.length?`<div class="scroll"><table class="table"><thead><tr><th>Item</th><th>Day</th><th>Next</th><th>Budget / person</th><th>Amount</th><th aria-label="Actions"></th></tr></thead><tbody>${rows}</tbody></table></div>`:'<p class="empty">No recurring items yet.</p>'}<div id="suggestions"></div></section>`;
+}
+function drawSuggestions(list){
+  if(!list.length)return '';
+  return `<h3 class="pulseHead">Suggestions from your history</h3><p class="small">These repeat in at least 3 of your last 4 months.</p><div class="suggest">${list.map((x,i)=>`<div class="suggestrow"><span><b>${esc(x.description)}</b> <small>${x.kind==='income'?'income':esc(x.category)} · seen in ${x.months} months</small></span><span class="amount">${cash(x.cents)}</span><button data-action="useSuggestion" data-i="${i}">${icon('plus')}Add</button></div>`).join('')}</div>`;
+}
+function recurringForm(r=null,preset=null){
+  const src=r||preset||{},edit=!!r,cur=periodOf(localDate());
+  modal(edit?'Edit recurring item':'New recurring item',`<form id="form" class="form">${field('Type','<select name="kind"><option value="expense">Bill / expense</option><option value="income">Income</option></select>')}${field('Name',`<input name="description" maxlength="120" required value="${esc(src.description)}" placeholder="Rent">`)}<div class="pair">${field('Amount (CAD)',`<input name="amount" type="number" min=".01" step=".01" inputmode="decimal" required value="${src.cents?(src.cents/100).toFixed(2):''}">`)}${field('Day of the month',`<select name="day">${opts(Array.from({length:28},(_,i)=>String(i+1)))}</select>`)}</div>${field('<span id="personLabel">Paid by</span>',select('person',people))}<div id="expenseFields" class="form"><div class="pair">${field('Whose budget?',select('owner',['Shared',...people]))}</div><div class="pair">${field('Category','<select name="category" required></select>')}${field('Subcategory','<select name="subcategory" required></select>')}</div></div>${edit?field('Status','<select name="active"><option value="true">Active</option><option value="false">Paused</option></select>'):field('First one',`<select name="start"><option value="${cur}">This month (${esc(periodLabel(cur))})</option><option value="${addMonths(cur,1)}">Next month (${esc(periodLabel(addMonths(cur,1)))})</option></select>`)}<p class="small">Tip: if this month’s bill is already in your wallet, choose next month.</p>${errorBox}<button class="primary" type="submit">${edit?'Save changes':'Create'}</button></form>`);
+  const n=el('form').elements;n.kind.value=src.kind||'expense';n.day.value=String(src.day||1);n.person.value=src.person||who||people[0];
+  if(edit)n.active.value=String(r.active!==false);else n.start.value=preset?addMonths(cur,1):cur;
+  const subs=v=>{const a=data.catalog.filter(c=>c.category===n.category.value).map(c=>c.subcategory);n.subcategory.innerHTML=opts(a);if(a.includes(v))n.subcategory.value=v;};
+  const cats=(v,s)=>{const a=keys().filter(c=>people.every(p=>c!==p+'’s expenses'||p===n.owner.value));n.category.innerHTML=opts(a);if(a.includes(v))n.category.value=v;subs(s);};
+  if(src.owner)n.owner.value=src.owner;cats(src.category||'Rent',src.subcategory);
+  n.category.onchange=()=>subs();n.owner.onchange=()=>cats(n.owner.value==='Shared'?'Rent':n.owner.value+'’s expenses');
+  const kind=()=>{const e=n.kind.value==='expense';el('expenseFields').hidden=!e;el('expenseFields').querySelectorAll('select').forEach(x=>x.disabled=!e);el('personLabel').textContent=e?'Paid by':'Earned by';};n.kind.onchange=kind;kind();
+  bindSave(async(f,v)=>{const e=v.get('kind')==='expense';await write('recurringSave',{id:edit?r.id:crypto.randomUUID(),create:!edit,kind:v.get('kind'),description:v.get('description').trim(),cents:cents(v.get('amount')),day:Number(v.get('day')),person:v.get('person'),owner:e?v.get('owner'):null,category:e?v.get('category'):null,subcategory:e?v.get('subcategory'):null,start_period:edit?r.start_period:v.get('start'),active:edit?v.get('active')==='true':true});suggestions=null;},edit?'Recurring item updated.':'Recurring item created.');
+}
+function removeRecurringForm(r){
+  modal('Delete recurring item?',`<form id="form" class="form"><p><b>${esc(r.description)}</b> · ${cash(r.cents)} on the ${ordinal(r.day)}</p><p class="muted">Future months will not get this item. Transactions already added stay in your wallet.</p>${errorBox}<div class="pair"><button type="button" data-action="close">Cancel</button><button class="primary danger" type="submit">Delete</button></div></form>`);
+  bindSave(async()=>{await write('recurringRemove',{id:r.id});suggestions=null;},'Recurring item deleted.');
+}
+// ---------- Reports & export ----------
+let report={from:'',to:'',kind:'All',category:'All',owner:'All',person:'All',text:''},reportRows=[],reportDone=false;
+const knownRows=()=>{const m=new Map();for(const r of [...reportRows,...data.rows])m.set(r.id,r);return [...m.values()];};
+function setRange(k){
+  const today=localDate(),cur=periodOf(today);
+  if(k==='month'){const r=periodRange(month);report.from=r.from;report.to=shiftDate(r.end,-1);}
+  if(k==='3m'){report.from=periodRange(addMonths(cur,-2)).from;report.to=today;}
+  if(k==='year'){report.from=today.slice(0,4)+'-01-01';report.to=today;}
+  if(k==='12m'){report.from=periodRange(addMonths(cur,-11)).from;report.to=today;}
+  if(k==='all'){report.from='2000-01-01';report.to=today;}
+}
+function reportForm(){
+  if(!report.from)setRange('month');
+  const r=report,ranges={month:'This month','3m':'Last 3 months',year:'This year','12m':'Last 12 months',all:'Everything'};
+  return `<section class="panel"><form id="reportForm" class="form"><div class="toolrow chips">${Object.entries(ranges).map(([k,l])=>`<button type="button" class="chip" data-action="range" data-range="${k}">${l}</button>`).join('')}</div><div class="rgrid">${field('From',`<input type="date" name="from" required min="1900-01-01" max="2199-12-31" value="${esc(r.from)}">`)}${field('To',`<input type="date" name="to" required min="1900-01-01" max="2199-12-31" value="${esc(r.to)}">`)}${field('Type',`<select name="kind">${opts(['All','Expense','Income'])}</select>`)}${field('Category',`<select name="category">${opts(['All',...keys()])}</select>`)}${field('Budget',`<select name="owner">${opts(['All','Shared',...people])}</select>`)}${field('Paid / earned by',`<select name="person">${opts(['All',...people])}</select>`)}${field('Name contains',`<input name="text" maxlength="60" value="${esc(r.text)}" placeholder="e.g. Costco">`)}</div><div><button class="primary" type="submit">Run report</button></div></form></section>`;
+}
+async function runReport(){
+  if(!reportDone&&el('reportview'))el('reportview').innerHTML='<p class="empty">Loading…</p>';
+  try{
+    const r=report;let rows;
+    if(demo)rows=demoDB().rows.filter(x=>x.date>=r.from&&x.date<=r.to&&(r.kind==='All'||x.kind===r.kind.toLowerCase())&&(r.category==='All'||x.category===r.category)&&(r.owner==='All'||x.owner===r.owner)&&(r.person==='All'||x.person===r.person)&&(!r.text||x.description.toLowerCase().includes(r.text.toLowerCase())));
+    else rows=(await api('search',{from:r.from,to:r.to,kind:r.kind.toLowerCase(),category:r.category,owner:r.owner,person:r.person,text:r.text})).rows;
+    reportRows=rows.filter(x=>x.kind!=='transfer').sort((a,b)=>b.date.localeCompare(a.date)||a.description.localeCompare(b.description));reportDone=true;
+    if(page==='Reports'&&el('reportview'))el('reportview').innerHTML=drawReport();
+  }catch(x){if(el('reportview'))el('reportview').innerHTML=`<p class="empty">${esc(x.message)}</p>`;}
+}
+function drawReport(){
+  const rows=reportRows;if(!rows.length)return '<p class="empty">No transactions match this report.</p>';
+  const exp=rows.filter(r=>r.kind==='expense'),inc=rows.filter(r=>r.kind==='income'),sum=a=>a.reduce((t,r)=>t+r.cents,0);
+  const spent=sum(exp),income=sum(inc),net=income-spent,days=Math.round((Date.parse(report.to)-Date.parse(report.from))/864e5)+1;
+  const group=(list,key)=>{const m={};for(const r of list){const k=key(r);const g=m[k]??={total:0,n:0,inc:0,exp:0};g.total+=r.cents;g.n++;r.kind==='income'?g.inc+=r.cents:g.exp+=r.cents;}return Object.entries(m);};
+  const tile=(l,v,n='')=>`<article class="stat"><span>${l}</span><b>${v}</b>${n?`<small>${n}</small>`:''}</article>`;
+  const tiles=`<div class="stats">${tile('Spending',cash(spent),`${exp.length} expense${exp.length===1?'':'s'}`)}${tile('Income',cash(income),`${inc.length} item${inc.length===1?'':'s'}`)}${tile(net>=0?'Net saved':'Net',`${net<0?'−':''}${cash(Math.abs(net))}`)}${tile('Per day',cash(Math.round(spent/days)),`spending over ${days} day${days===1?'':'s'}`)}</div>`;
+  const cat=group(exp,r=>r.category).sort((a,b)=>b[1].total-a[1].total);
+  const sub=group(exp,r=>r.category+' · '+r.subcategory).sort((a,b)=>b[1].total-a[1].total).slice(0,10);
+  const own=group(exp,r=>r.owner).sort((a,b)=>b[1].total-a[1].total);
+  const per=group(rows,r=>periodOf(r.date)).sort((a,b)=>b[0].localeCompare(a[0]));
+  const shareRow=([k,g])=>`<tr><td>${esc(k)}</td><td>${cash(g.total)}</td><td>${spent?Math.round(g.total/spent*100):0}%</td><td>${g.n}</td><td>${cash(Math.round(g.total/g.n))}</td></tr>`;
+  const t=(title,head,body)=>`<div><h3 class="chartTitle">${title}</h3><div class="scroll"><table class="table"><thead><tr>${head.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div></div>`;
+  const shown=rows.slice(0,300);
+  return `${tiles}<section class="panel"><div class="panelhead"><h2>Report details</h2><div class="actions">${btn('csv','Download CSV','receipt')}</div></div><div class="rtables">${cat.length?t('By category',['Category','Total','Share','Items','Average'],cat.map(shareRow).join('')):''}${own.length?t('By budget',['Budget','Total','Share','Items','Average'],own.map(shareRow).join('')):''}${sub.length?t('Top subcategories',['Subcategory','Total','Share','Items','Average'],sub.map(shareRow).join('')):''}${t('By budget month',['Month','Income','Spending','Net'],per.map(([p,g])=>`<tr><td>${esc(periodLabel(p))}</td><td>${cash(g.inc)}</td><td>${cash(g.exp)}</td><td class="${g.inc-g.exp<0?'up':'down'}">${g.inc-g.exp<0?'−':''}${cash(Math.abs(g.inc-g.exp))}</td></tr>`).join(''))}</div></section><section class="panel">${panelTitle(`Transactions (${rows.length})`,rows.length>shown.length?`Showing the newest ${shown.length}. Download the CSV for all of them.`:'')}${table(shown)}</section>`;
+}
+function downloadCSV(rows,name){
+  const q=v=>{let s=String(v??'');if(/^[=+\-@]/.test(s))s="'"+s;return /[",\r\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;};
+  const head=['Date','Budget month','Type','Description','Amount (CAD)','Budget','Category','Subcategory','Paid / earned by'];
+  const lines=[head,...rows.map(r=>[r.date,periodLabel(periodOf(r.date)),r.kind,r.description,(r.cents/100).toFixed(2),r.owner||'',r.category||'',r.subcategory||'',r.person])].map(r=>r.map(q).join(','));
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['﻿'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'}));a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+}
+// ---------- Install ----------
+let installEvt=null;
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e;if(page==='Settings'&&ready)render();});
 function members(s){return `<section class="panel gap">${panelTitle('Income by earner','Both partners’ earnings go into the same household total.')}<div class="pair">${people.map(p=>`<div class="memberCard"><h3>${p}</h3><div class="line"><span>Income</span><b>${cash(s.members[p].income)}</b></div></div>`).join('')}</div></section>`;}
 function drawEntries(){el('entries').innerHTML=table(data.rows.filter(r=>(filter==='All'||r.kind===filter.toLowerCase())&&[r.description,r.category,r.subcategory,r.person,r.owner].filter(Boolean).join(' ').toLowerCase().includes(search.toLowerCase())));}
 function navigate(p){if(!navs.includes(p))return;page=p;history.replaceState(null,'','#'+p.toLowerCase());render();window.scrollTo(0,0);}
@@ -367,15 +528,27 @@ document.addEventListener('click',async e=>{
   try{switch(b.dataset.action){
     case 'close':el('dialog').close();break;
     case 'add':entryForm();break;
-    case 'edit':{const r=data.rows.find(x=>x.id===b.dataset.id);if(r)entryForm(null,null,'',null,who,r);break;}
-    case 'remove':{const r=data.rows.find(x=>x.id===b.dataset.id);if(r)removeForm(r);break;}
+    case 'edit':{const r=knownRows().find(x=>x.id===b.dataset.id);if(r)entryForm(null,null,'',null,who,r);break;}
+    case 'remove':{const r=knownRows().find(x=>x.id===b.dataset.id);if(r)removeForm(r);break;}
     case 'toggle':{const id=b.dataset.receipt;openReceipts.has(id)?openReceipts.delete(id):openReceipts.add(id);if(page==='Transactions')drawEntries();else render();break;}
-    case 'editReceipt':{const rows=data.rows.filter(x=>x.receipt===b.dataset.receipt);if(rows.length)receiptForm({date:rows[0].date,note:'Change any item, add or remove items, then save.',items:rows.map(r=>({id:r.id,description:r.description,cents:r.cents,owner:r.owner,category:r.category,subcategory:r.subcategory}))},null,b.dataset.receipt,rows[0].person,rows);break;}
-    case 'removeReceipt':{const rows=data.rows.filter(x=>x.receipt===b.dataset.receipt);if(rows.length)removeReceiptForm(rows);break;}
+    case 'editReceipt':{const rows=knownRows().filter(x=>x.receipt===b.dataset.receipt);if(rows.length)receiptForm({date:rows[0].date,note:'Change any item, add or remove items, then save.',items:rows.map(r=>({id:r.id,description:r.description,cents:r.cents,owner:r.owner,category:r.category,subcategory:r.subcategory}))},null,b.dataset.receipt,rows[0].person,rows);break;}
+    case 'removeReceipt':{const rows=knownRows().filter(x=>x.receipt===b.dataset.receipt);if(rows.length)removeReceiptForm(rows);break;}
     case 'scan':scanForm();break;
     case 'limit':limitForm();break;
     case 'category':categoryForm();break;
     case 'transactions':navigate('Transactions');break;
+    case 'newGoal':goalForm();break;
+    case 'editGoal':{const g=(data.goals||[]).find(x=>x.id===b.dataset.id);if(g)goalForm(g);break;}
+    case 'goalMoney':{const g=(data.goals||[]).find(x=>x.id===b.dataset.id);if(g)goalMoneyForm(g);break;}
+    case 'removeGoal':{const g=(data.goals||[]).find(x=>x.id===b.dataset.id);if(g)removeGoalForm(g);break;}
+    case 'newRecurring':recurringForm();break;
+    case 'editRecurring':{const r=(data.recurring||[]).find(x=>x.id===b.dataset.id);if(r)recurringForm(r);break;}
+    case 'removeRecurring':{const r=(data.recurring||[]).find(x=>x.id===b.dataset.id);if(r)removeRecurringForm(r);break;}
+    case 'useSuggestion':{const x=suggestions?.[Number(b.dataset.i)];if(x)recurringForm(null,x);break;}
+    case 'range':setRange(b.dataset.range);reportDone=false;render();await runReport();break;
+    case 'csv':downloadCSV(reportRows,`tandem-report-${report.from}-to-${report.to}.csv`);break;
+    case 'backup':{const rows=demo?demoDB().rows:(await api('search',{from:'1900-01-01',to:'2199-12-31',kind:'All'})).rows;downloadCSV(rows.sort((a,b)=>a.date.localeCompare(b.date)),`tandem-backup-${localDate()}.csv`);toast(`Downloaded ${rows.length} transactions.`);break;}
+    case 'install':if(installEvt){installEvt.prompt();installEvt=null;render();}break;
     case 'gotoMonth':month=b.dataset.month;tips=null;await refresh();window.scrollTo(0,0);break;
     case 'catTx':search=b.dataset.cat;filter='Expense';navigate('Transactions');break;
     case 'budgets':navigate('Budgets');break;
@@ -408,5 +581,6 @@ if(params.has('access_token')||authError)history.replaceState(null,'',location.p
 cfg=await api('config');
 if(recovery){passwordForm(recovery);return;}
 if(authError){login('This email link has expired or was already used. Select Forgot password to request a fresh link.');return;}demo=!cfg.configured&&cfg.demoAllowed;if(!cfg.configured&&!demo){login();return;}await refresh(true);}catch(x){login(x.status===401?'':x.message);}}
+if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol))navigator.serviceWorker.register('/sw.js').catch(()=>{});
 start();
 

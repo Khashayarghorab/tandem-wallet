@@ -69,3 +69,20 @@ button.hcol:hover,button.hcol.cur{background:#eef2ea}
 #histview .panel{margin-bottom:16px}
 .table .dot{display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--swatch);margin-right:6px;vertical-align:middle}
 .pulseHead{font-size:13px;text-transform:uppercase;letter-spacing:.7px;color:#66756b;margin:16px 0 4px}
+nav{overflow-x:auto;scrollbar-width:none}nav::-webkit-scrollbar{display:none}
+.alerts{display:grid;gap:8px;margin:0 0 14px}
+.alert{border-radius:12px;padding:10px 14px;font-size:14px;line-height:1.4;background:#fbf3dd;border:1px solid #efdca6}
+.alert.over{background:#fbe9e3;border-color:#efc7b9}
+.goalgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
+.goal{border:1px solid #e3e8df;border-radius:14px;padding:14px;display:grid;gap:8px;background:#fcfdfb}
+.goal h3{margin:0;font-size:16px}
+.goalactions{display:flex;gap:6px;align-items:center}
+.block{display:block;color:#66756b;font-weight:400}
+.suggest{display:grid;gap:8px}
+.suggestrow{display:grid;grid-template-columns:1fr auto auto;gap:10px;align-items:center;padding:8px 10px;border:1px dashed #cfd9c9;border-radius:10px;font-size:14px}
+.suggestrow small{color:#66756b}
+.chips{gap:6px}.chip{padding:6px 12px;border-radius:20px;font-size:13px}
+.rgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px}
+.rtables{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:20px}
+label.inline{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}label.inline select{width:auto}
+.steps{margin:0;padding-left:18px;line-height:1.7}
