@@ -151,9 +151,9 @@ export default async function handler(req,res){
     if(b.action==='history'){
       if(!validMonth(b.month))fail(400,'Choose a valid month.');
       const months=Array.from({length:12},(_,i)=>addMonths(b.month,i-11));
-      const rows=await allRows('entries','select=date,kind,category,cents&kind=in.(income,expense)&date=gte.'+periodRange(months[0]).from+'&date=lt.'+periodRange(b.month).end+'&order=date.asc,id.asc',token);
-      const by=Object.fromEntries(months.map(m=>[m,{period:m,income:0,spent:0,byCategory:{}}]));
-      for(const r of rows){const p=by[periodOf(r.date)];if(!p)continue;const c=Number(r.cents);if(r.kind==='income')p.income+=c;else{p.spent+=c;p.byCategory[r.category]=(p.byCategory[r.category]||0)+c;}}
+      const rows=await allRows('entries','select=date,kind,category,owner,cents&kind=in.(income,expense)&date=gte.'+periodRange(months[0]).from+'&date=lt.'+periodRange(b.month).end+'&order=date.asc,id.asc',token);
+      const by=Object.fromEntries(months.map(m=>[m,{period:m,income:0,spent:0,byCategory:{},byOwner:{Shared:0,Mahnaz:0,Khashayar:0}}]));
+      for(const r of rows){const p=by[periodOf(r.date)];if(!p)continue;const c=Number(r.cents);if(r.kind==='income')p.income+=c;else{p.spent+=c;p.byCategory[r.category]=(p.byCategory[r.category]||0)+c;if(r.owner in p.byOwner)p.byOwner[r.owner]+=c;}}
       return send(200,{months:months.map(m=>by[m])});
     }
     if(b.action==='trends'){
