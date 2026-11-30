@@ -140,3 +140,16 @@ test('Receipt AI gets the note, rules and past choices, and fills gaps from hist
   assert.match(text,/Coffee beans -> Dining \/ Coffee \/ Khashayar/);assert.doesNotMatch(text,/Groceries \/ Food \/ Shared/);
   assert.equal(r.items[0].category,'Dining');assert.equal(r.items[0].owner,'Khashayar');
 });
+test('Card statements keep each transaction date and skip payments',async t=>{
+  process.env.OPENAI_API_KEY='test-only';
+  t.mock.method(globalThis,'fetch',async()=>Response.json({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify({document:'statement',merchant:'CIBC Visa',date:'2024-04-22',currency:'CAD',subtotal:'',tax:'',total:'',clear:true,note:'',items:[
+    {raw:'H-MART TORONTO, ON',name:'H-Mart, Toronto',date:'2024-04-22',type:'purchase',amount:'-$180.34',category:'Groceries',subcategory:'Food',owner:'Shared',note:''},
+    {raw:'PRESTO DUNDAS STN',name:'Presto transit, Dundas station',date:'2024-04-21',type:'purchase',amount:'-6.60',category:'Transport',subcategory:'Transit',owner:'Unknown',note:''},
+    {raw:'PAYMENT THANK YOU',name:'Card payment',date:'2024-04-21',type:'payment',amount:'500.00',category:'Other',subcategory:'General',owner:'Shared',note:''},
+    {raw:'SOBEYS',name:'Sobeys, Richmond Hill',date:'2024-04-20',type:'purchase',amount:'-$39.17',category:'Groceries',subcategory:'Food',owner:'Shared',note:''}]})}]}]}));
+  const catalog=[{category:'Groceries',subcategory:'Food'},{category:'Transport',subcategory:'Transit'},{category:'Other',subcategory:'General'}];
+  const r=await receipt('data:image/jpeg;base64,AAAA',catalog);
+  assert.equal(r.statement,true);assert.equal(r.autoSave,false);
+  assert.deepEqual(r.items.map(i=>[i.description,i.date,i.cents]),[['H-Mart, Toronto','2024-04-22',18034],['Presto transit, Dundas station','2024-04-21',660],['Sobeys, Richmond Hill','2024-04-20',3917]]);
+  assert.match(r.note,/1 payment or refund line was left out/);
+});
