@@ -85,6 +85,13 @@ test('Editing and deleting change only the chosen entry',async t=>{
   assert.equal((await call({action:'remove',id:item.id},{cookie:'tw_access=t'})).statusCode,404);
   assert.ok(calls.some(c=>c.method==='DELETE'&&c.url.endsWith('id=eq.'+item.id)));
   assert.equal((await call({action:'remove',id:'1 or 1=1'},{cookie:'tw_access=t'})).statusCode,400);
+  const receipt='9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d';
+  await call({action:'remove',receipt},{cookie:'tw_access=t'});
+  assert.ok(calls.some(c=>c.method==='DELETE'&&c.url.endsWith('receipt=eq.'+receipt)));
+  assert.equal((await call({action:'remove',receipt:'x'},{cookie:'tw_access=t'})).statusCode,400);
+  assert.equal(entryFields({...item,receipt}).receipt,receipt);
+  assert.equal('receipt' in entryFields(item),false);
+  assert.throws(()=>entryFields({...item,receipt:'bad'}));
 });
 test('Receipt prices with currency symbols are still read',async t=>{
   process.env.OPENAI_API_KEY='test-only';
