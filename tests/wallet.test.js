@@ -184,3 +184,17 @@ test('Budget months run from the 25th to the 24th',async t=>{
   assert.equal((await call({action:'state',month:'2026-12'},{cookie:'tw_access=t'})).statusCode,200);
   assert.ok(urls.some(u=>u.includes('date=gte.2026-11-25&date=lt.2026-12-25')));
 });
+test('Default limits apply to every month unless a month has its own',async t=>{
+  const {mergeLimits,DEFAULT_MONTH}=await import('../public/model.js');
+  const list=[{month:DEFAULT_MONTH,level:'owner',category:'Mahnaz',cents:50000},{month:DEFAULT_MONTH,level:'category',category:'Groceries',cents:80000},{month:'2026-12',level:'category',category:'Groceries',cents:90000}];
+  const m=mergeLimits(list,'2026-12');
+  assert.deepEqual(m.map(l=>[l.category,l.cents,l.isDefault]),[['Mahnaz',50000,true],['Groceries',90000,false]]);
+  assert.deepEqual(mergeLimits(list,'2026-11').map(l=>l.cents),[50000,80000]);
+  process.env.SUPABASE_PUBLISHABLE_KEY='sample';process.env.SUPABASE_URL='https://example.test';
+  const calls=[];
+  t.mock.method(globalThis,'fetch',async(url,o={})=>{calls.push({url,method:o.method||'GET',body:o.body});return Response.json(url.includes('wallet_members')?[{person:'Mahnaz'}]:url.includes('wallet_categories')?[{category:'Groceries',subcategory:'Food'}]:[]);});
+  assert.equal((await call({action:'limit',scope:'default',category:'Groceries',level:'category',cents:80000},{cookie:'tw_access=t'})).statusCode,200);
+  assert.equal(JSON.parse(calls.find(c=>c.method==='POST').body).month,DEFAULT_MONTH);
+  await call({action:'state',month:'2026-12'},{cookie:'tw_access=t'});
+  assert.ok(calls.some(c=>c.url.includes('month=in.(2026-12,0000-01)')));
+});
