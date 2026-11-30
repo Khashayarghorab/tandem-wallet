@@ -153,3 +153,22 @@ test('Card statements keep each transaction date and skip payments',async t=>{
   assert.deepEqual(r.items.map(i=>[i.description,i.date,i.cents]),[['H-Mart, Toronto','2024-04-22',18034],['Presto transit, Dundas station','2024-04-21',660],['Sobeys, Richmond Hill','2024-04-20',3917]]);
   assert.match(r.note,/1 payment or refund line was left out/);
 });
+test('Advice compares with previous months without sending descriptions',async t=>{
+  process.env.OPENAI_API_KEY='test-only';
+  let sent;
+  t.mock.method(globalThis,'fetch',async(url,o)=>{sent=JSON.parse(o.body);return Response.json({status:'completed',output:[{content:[{type:'output_text',text:'{"tips":["Groceries are higher than usual."]}'}]}]});});
+  const prev=[{...item,date:'2026-09-10',cents:4000},{...item,date:'2026-10-10',cents:6000}];
+  await insights([item],[],'2026-11',{previous:prev,today:'2026-11-15'});
+  const a=JSON.parse(sent.input[0].content[0].text);
+  assert.equal(a.previousMonths.length,2);assert.equal(a.monthInProgress,true);assert.equal(a.daysSoFar,15);assert.equal(a.daysInMonth,30);
+  assert.deepEqual(a.categoryComparison,[{category:'Groceries',thisMonth:'$80.00',averageOfPreviousMonths:'$50.00'}]);
+  assert.ok(!JSON.stringify(sent).includes(item.description));
+});
+test('Nearby lookup for duplicates needs valid dates',async t=>{
+  process.env.SUPABASE_PUBLISHABLE_KEY='sample';process.env.SUPABASE_URL='https://example.test';
+  const urls=[];
+  t.mock.method(globalThis,'fetch',async url=>{urls.push(url);return Response.json(url.includes('wallet_members')?[{person:'Mahnaz'}]:[]);});
+  assert.equal((await call({action:'nearby',from:'2026-11-01',to:'bad'},{cookie:'tw_access=t'})).statusCode,400);
+  assert.equal((await call({action:'nearby',from:'2026-11-01',to:'2026-11-07'},{cookie:'tw_access=t'})).statusCode,200);
+  assert.ok(urls.some(u=>u.includes('date=gte.2026-11-01&date=lte.2026-11-07')));
+});
