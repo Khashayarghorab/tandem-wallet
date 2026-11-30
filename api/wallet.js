@@ -1,4 +1,4 @@
-import { validMonth, validDate, people, periodRange, addMonths, DEFAULT_MONTH, mergeLimits } from '../public/model.js';
+import { validMonth, validDate, people, periodRange, periodOf, addMonths, DEFAULT_MONTH, mergeLimits } from '../public/model.js';
 import { receipt, insights } from '../server/ai.js';
 
 const fail=(status,message)=>{throw Object.assign(Error(message),{status});};
@@ -147,6 +147,14 @@ export default async function handler(req,res){
       if(!validMonth(b.month))fail(400,'Choose a valid month.');
       const [s,previous]=await Promise.all([state(b.month,token),allRows('entries','select=date,kind,person,owner,category,subcategory,cents&kind=in.(income,expense)&date=gte.'+periodRange(addMonths(b.month,-3)).from+'&date=lt.'+periodRange(b.month).from+'&order=date.asc,id.asc',token)]);
       return send(200,await insights(s.rows,s.limits,b.month,{previous}));
+    }
+    if(b.action==='trends'){
+      if(!validMonth(b.month))fail(400,'Choose a valid month.');
+      const months=Array.from({length:6},(_,i)=>addMonths(b.month,i-5));
+      const rows=await allRows('entries','select=date,category,subcategory,owner,cents&kind=eq.expense&date=gte.'+periodRange(months[0]).from+'&date=lt.'+periodRange(b.month).end+'&order=date.asc,id.asc',token);
+      const agg=new Map();
+      for(const r of rows){const k=JSON.stringify([periodOf(r.date),r.category,r.subcategory,r.owner]);agg.set(k,(agg.get(k)||0)+Number(r.cents));}
+      return send(200,{months,rows:[...agg].map(([k,cents])=>{const [period,category,subcategory,owner]=JSON.parse(k);return {period,category,subcategory,owner,cents};})});
     }
     if(b.action==='nearby'){
       if(!validDate(b.from)||!validDate(b.to)||b.from>b.to)fail(400,'Check the dates.');
