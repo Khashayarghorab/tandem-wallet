@@ -53,7 +53,9 @@ async function cadRate(currency,date){
     return typeof v==='number'&&v>0&&v<1000?{rate:v,date:validDate(j.date)?j.date:date}:null;
   }catch{return null;}
 }
-const RECEIPT_RULES=`Read this purchase receipt and split it into its purchased items.
+const RECEIPT_RULES=`The image is either a store receipt or a screenshot of a bank or credit card transaction list (statement). Set document to "receipt" or "statement".
+For a STATEMENT: list every transaction line exactly once (a transaction shown both in the list and in an opened detail panel is listed once). For each line: name = a clean merchant name with the city if shown (e.g. "H-Mart, Toronto", "Presto transit, Dundas station", "Sobeys, Richmond Hill"); date = that line's own date in ISO format, taken from the date heading above it; amount = the amount without any minus sign or currency symbol; type = "purchase" for spending, "refund" for credits or returns, "payment" for card payments or transfers; category and subcategory from the merchant type (grocery store -> Groceries / Food, transit -> Transport / Transit). Set merchant to the card or bank name, date to the newest transaction date, and subtotal, tax and total to empty strings. Never copy card or account numbers.
+For a RECEIPT: read it and split it into its purchased items, with each item's date equal to the receipt date and type "purchase".
 Return merchant as a short store name (for example "Costco"), date in ISO format, currency as an ISO code (CAD, USD, ...) or "unknown", and subtotal, tax and total as plain numbers without currency symbols, e.g. "58.46" (total = final amount paid). Use empty strings for unreadable values.
 List every purchased line item in items, in receipt order:
 - raw: the item text as printed.
@@ -69,8 +71,8 @@ const norm=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]+/g,'');
 const nameOf=d=>{const s=String(d||'');return s.includes(' · ')?s.split(' · ').slice(1).join(' · '):s;};
 export async function receipt(image,catalog,{hint='',rules='',history=[]}={}){
   if(typeof image!=='string'||image.length>3500000||!/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(image)) throw Object.assign(Error('Choose a readable receipt photo.'),{status:400});
-  const item=obj({raw:str,name:str,amount:str,category:str,subcategory:str,owner:{type:'string',enum:['Shared','Mahnaz','Khashayar','Unknown']},note:str});
-  const schema=obj({merchant:str,date:str,currency:str,subtotal:str,tax:str,total:str,items:{type:'array',items:item},clear:{type:'boolean'},note:str});
+  const item=obj({raw:str,name:str,date:str,type:{type:'string',enum:['purchase','refund','payment']},amount:str,category:str,subcategory:str,owner:{type:'string',enum:['Shared','Mahnaz','Khashayar','Unknown']},note:str});
+  const schema=obj({document:{type:'string',enum:['receipt','statement']},merchant:str,date:str,currency:str,subtotal:str,tax:str,total:str,items:{type:'array',items:item},clear:{type:'boolean'},note:str});
   const known=(c,s)=>catalog.some(x=>x.category===c&&x.subcategory===s);
   // Most recent saved choice per product name: edits update entries, so corrections win.
   const past=new Map();
@@ -87,8 +89,10 @@ export async function receipt(image,catalog,{hint='',rules='',history=[]}={}){
   if(examples.length)content.push({type:'input_text',text:'PAST CHOICES (product -> category / subcategory / owner):\n'+examples.map(e=>`${e.name} -> ${e.category} / ${e.subcategory} / ${e.owner}`).join('\n')});
   content.push({type:'input_image',image_url:image,detail:'high'});
   const r=await ask(RECEIPT_RULES,content,schema,'receipt',4000);
-  const date=validDate(r.date)?r.date:'';
+  const statement=r.document==='statement';
+  let date=validDate(r.date)?r.date:'';
   const merchant=String(r.merchant||'').trim().slice(0,40);
+  let skipped=0;
   let items=(Array.isArray(r.items)?r.items:[]).slice(0,60).map(it=>{
     const name=String(it.name||it.raw||'').trim().slice(0,90);
     const p=past.get(norm(name));
@@ -98,11 +102,17 @@ export async function receipt(image,catalog,{hint='',rules='',history=[]}={}){
     const personal=['Mahnaz','Khashayar'].find(p=>it.category===p+'’s expenses');
     const owner=ok&&personal?personal:['Shared','Mahnaz','Khashayar'].includes(it.owner)?it.owner:'';
     let amount=signedMoney(it.amount);
+    if(statement){
+      if(it.type==='refund'||it.type==='payment'){skipped++;return null;}
+      amount=amount?Math.abs(amount):null;
+      return {description:name.slice(0,120),date:validDate(it.date)?it.date:'',cents:amount,category:ok?it.category:'',subcategory:ok?it.subcategory:'',owner,note:String(it.note||'').trim().slice(0,160)};
+    }
     if(amount>0&&DISCOUNT.test(String(it.raw||'')+' '+String(it.name||'')))amount=-amount;
-    return {description:(merchant&&name?merchant+' · '+name:name||merchant).slice(0,120),cents:amount,category:ok?it.category:'',subcategory:ok?it.subcategory:'',owner,note:String(it.note||'').trim().slice(0,160)};
-  }).filter(it=>it.description);
-  const merged=mergeDiscounts(items);
+    return {description:(merchant&&name?merchant+' · '+name:name||merchant).slice(0,120),date,cents:amount,category:ok?it.category:'',subcategory:ok?it.subcategory:'',owner,note:String(it.note||'').trim().slice(0,160)};
+  }).filter(it=>it&&it.description);
+  const merged=statement?{items,loose:0}:mergeDiscounts(items);
   items=merged.items.slice(0,40);
+  if(statement&&!date)date=items.map(i=>i.date).filter(Boolean).sort().pop()||'';
   if(merged.loose&&items.length&&items.every(i=>i.cents)){
     const sum=items.reduce((s,i)=>s+i.cents,0),spread=allocate(items.map(i=>i.cents),sum+merged.loose);
     if(spread.matched)items.forEach((it,i)=>it.cents=spread.cents[i]);
@@ -110,9 +120,14 @@ export async function receipt(image,catalog,{hint='',rules='',history=[]}={}){
   const notes=[];
   const modelNote=String(r.note||'').trim();
   if(modelNote)notes.push(modelNote);
-  if(!date)notes.push('Check the date.');
+  if(statement){
+    notes.push(`This looks like a card statement: ${items.length} purchase${items.length===1?'':'s'}, each saved with its own date.`);
+    if(skipped)notes.push(`${skipped} payment or refund line${skipped===1?' was':'s were'} left out.`);
+    if(items.some(i=>!i.date))notes.push('Check the dates marked empty.');
+    items.forEach(i=>{if(!i.date)i.date=date;});
+  }else if(!date)notes.push('Check the date.');
   if(items.some(i=>!i.cents))notes.push('Some prices could not be read. Enter them below.');
-  else if(items.length){
+  else if(items.length&&!statement){
     const a=allocate(items.map(i=>i.cents),money(r.total));
     if(!a.matched)notes.push('The item prices do not add up to the receipt total. Check each amount.');
     items.forEach((it,i)=>it.cents=a.cents[i]);
@@ -131,8 +146,8 @@ export async function receipt(image,catalog,{hint='',rules='',history=[]}={}){
     }else{items.forEach(it=>it.cents=null);notes.push(`The receipt is in ${currency&&currency!=='UNKNOWN'?currency:'an unclear currency'}. Enter each amount in CAD.`);}
   }
   if(items.some(i=>!i.owner))notes.push('Choose whose budget for items marked "Check budget".');
-  const autoSave=Boolean(r.clear===true&&!modelNote&&!notes.length&&currency==='CAD'&&date&&items.length&&items.every(i=>i.cents>0&&i.category&&i.owner));
-  return {merchant,date,currency,items,fx,note:notes.join(' '),autoSave};
+  const autoSave=Boolean(!statement&&r.clear===true&&!modelNote&&!notes.length&&currency==='CAD'&&date&&items.length&&items.every(i=>i.cents>0&&i.category&&i.owner));
+  return {merchant,date,currency,items,fx,note:notes.join(' '),autoSave,statement};
 }
 export async function insights(rows,limits,month){
   const s=summary(rows,limits);
