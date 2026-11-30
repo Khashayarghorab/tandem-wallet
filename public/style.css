@@ -68,3 +68,4 @@ button.hcol:hover,button.hcol.cur{background:#eef2ea}
 .stat span{font-size:13px;color:#55665a;font-weight:600}.stat b{font-size:21px;font-variant-numeric:tabular-nums}.stat small{font-size:12px;color:#66756b}
 #histview .panel{margin-bottom:16px}
 .table .dot{display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--swatch);margin-right:6px;vertical-align:middle}
+.pulseHead{font-size:13px;text-transform:uppercase;letter-spacing:.7px;color:#66756b;margin:16px 0 4px}
