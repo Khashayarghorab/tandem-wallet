@@ -112,6 +112,9 @@ export async function receipt(image,catalog,{hint='',rules='',history=[]}={}){
   }).filter(it=>it&&it.description);
   const merged=statement?{items,loose:0}:mergeDiscounts(items);
   items=merged.items.slice(0,40);
+  // Never leave an item without a category: unclear ones go to Other / General with a note to check.
+  let guessed=0;const fallback=catalog.find(c=>c.category==='Other'&&c.subcategory==='General')||catalog.find(c=>!/’s expenses$/.test(c.category));
+  for(const it of items)if(!it.category&&fallback){it.category=fallback.category;it.subcategory=fallback.subcategory;it.note=((it.note?it.note+' · ':'')+'Category was not clear. Please check it.').slice(0,160);guessed++;}
   if(statement&&!date)date=items.map(i=>i.date).filter(Boolean).sort().pop()||'';
   if(merged.loose&&items.length&&items.every(i=>i.cents)){
     const sum=items.reduce((s,i)=>s+i.cents,0),spread=allocate(items.map(i=>i.cents),sum+merged.loose);
@@ -146,7 +149,8 @@ export async function receipt(image,catalog,{hint='',rules='',history=[]}={}){
     }else{items.forEach(it=>it.cents=null);notes.push(`The receipt is in ${currency&&currency!=='UNKNOWN'?currency:'an unclear currency'}. Enter each amount in CAD.`);}
   }
   if(items.some(i=>!i.owner))notes.push('Choose whose budget for items marked "Check budget".');
-  const autoSave=Boolean(!statement&&r.clear===true&&!modelNote&&!notes.length&&currency==='CAD'&&date&&items.length&&items.every(i=>i.cents>0&&i.category&&i.owner));
+  if(guessed)notes.push(`${guessed} item${guessed===1?' was':'s were'} put in ${fallback.category} / ${fallback.subcategory} because the category was not clear. Please check ${guessed===1?'it':'them'}.`);
+  const autoSave=Boolean(!guessed&&!statement&&r.clear===true&&!modelNote&&!notes.length&&currency==='CAD'&&date&&items.length&&items.every(i=>i.cents>0&&i.category&&i.owner));
   return {merchant,date,currency,items,fx,note:notes.join(' '),autoSave,statement};
 }
 export async function insights(rows,limits,month,{previous=[],today=localDate()}={}){
