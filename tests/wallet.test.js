@@ -86,3 +86,18 @@ test('Editing and deleting change only the chosen entry',async t=>{
   assert.ok(calls.some(c=>c.method==='DELETE'&&c.url.endsWith('id=eq.'+item.id)));
   assert.equal((await call({action:'remove',id:'1 or 1=1'},{cookie:'tw_access=t'})).statusCode,400);
 });
+test('Receipt prices with currency symbols are still read',async t=>{
+  process.env.OPENAI_API_KEY='test-only';
+  t.mock.method(globalThis,'fetch',async url=>url.includes('frankfurter')?Response.json({date:'2025-12-11',rates:{CAD:1.3799}}):Response.json({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify({merchant:'Costco',date:'2025-12-11',currency:'USD',subtotal:'$58.46',tax:'$0.00',total:'$58.46',clear:true,note:'',items:[
+    {raw:'E ORG OLIVE OIL 2PK 491052',name:'Organic olive oil, 2-pack',amount:'$24.99',category:'Groceries',subcategory:'Food',owner:'Shared',note:''},
+    {raw:'E ROTISSERIE CHKN 287461',name:'Rotisserie chicken',amount:'USD 4.99',category:'Groceries',subcategory:'Food',owner:'Shared',note:''},
+    {raw:'E PAPER TOWEL 12PK 583920',name:'Paper towels, 12-pack',amount:'18.49',category:'Groceries',subcategory:'Household supplies',owner:'Shared',note:''},
+    {raw:'E ALMOND BUTTER 739284',name:'Almond butter',amount:'$9.99',category:'Groceries',subcategory:'Food',owner:'Shared',note:''}]})}]}]}));
+  const r=await receipt('data:image/jpeg;base64,AAAA',[{category:'Groceries',subcategory:'Food'},{category:'Groceries',subcategory:'Household supplies'}]);
+  assert.equal(r.items.length,4);
+  assert.equal(r.items.reduce((s,i)=>s+i.cents,0),Math.round(5846*1.3799));
+  assert.equal(r.fx.original,5846);assert.equal(r.items[2].description,'Costco · Paper towels, 12-pack');
+  t.mock.method(globalThis,'fetch',async()=>Response.json({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify({merchant:'Shop',date:'2026-11-20',currency:'CAD',subtotal:'',tax:'',total:'',clear:true,note:'',items:[{raw:'X',name:'Soap',amount:'??',category:'Groceries',subcategory:'Food',owner:'Shared',note:''}]})}]}]}));
+  const s=await receipt('data:image/jpeg;base64,AAAA',[{category:'Groceries',subcategory:'Food'}]);
+  assert.equal(s.items.length,1);assert.equal(s.items[0].cents,null);assert.equal(s.autoSave,false);
+});
