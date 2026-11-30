@@ -258,3 +258,13 @@ test('Goals, recurring items and search validate their input',async t=>{
   const u=calls.find(x=>x.url.includes('wallet_entries')).url;
   assert.ok(u.includes('kind=eq.expense')&&u.includes('owner=eq.Mahnaz')&&u.includes('category=eq.'+encodeURIComponent('Mahnaz’s expenses'))&&u.includes('description=ilike.'+encodeURIComponent('*Costco*')));
 });
+test('Unclear currency and card statements are read as CAD, not blanked or converted',async t=>{
+  process.env.OPENAI_API_KEY='test-key';
+  for(const [document,currency] of [['receipt','unknown'],['receipt',''],['statement','USD']]){
+    let fx=false;
+    t.mock.method(globalThis,'fetch',async url=>{if(String(url).includes('frankfurter'))fx=true;return Response.json({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify({document,merchant:'Shop',date:'2026-11-20',currency,subtotal:'',tax:'',total:'12.50',clear:true,note:'',items:[{raw:'X',name:'Soap',date:'2026-11-20',type:'purchase',amount:'$12.50',category:'Groceries',subcategory:'Food',owner:'Shared',note:''}]})}]}]});});
+    const r=await receipt('data:image/jpeg;base64,AAAA',[{category:'Groceries',subcategory:'Food'}]);
+    assert.equal(r.currency,'CAD');assert.equal(r.items[0].cents,1250);assert.equal(r.fx,null);assert.equal(fx,false);
+    t.mock.restoreAll();
+  }
+});
