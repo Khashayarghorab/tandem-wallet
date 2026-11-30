@@ -1,4 +1,4 @@
-import { validMonth, validDate, people, periodRange, addMonths } from '../public/model.js';
+import { validMonth, validDate, people, periodRange, addMonths, DEFAULT_MONTH, mergeLimits } from '../public/model.js';
 import { receipt, insights } from '../server/ai.js';
 
 const fail=(status,message)=>{throw Object.assign(Error(message),{status});};
@@ -46,8 +46,8 @@ const catalogFor=token=>allRows('categories','select=category,subcategory&order=
 async function state(month,token){
   if(!validMonth(month)) fail(400,'Choose a valid month.');
   const {from,end}=periodRange(month);
-  const [rows,limits,catalog]=await Promise.all([allRows('entries','select=*&kind=in.(income,expense)&date=gte.'+from+'&date=lt.'+end+'&order=date.desc,id.asc',token),allRows('limits','select=*&month=eq.'+month+'&order=level,category',token),catalogFor(token)]);
-  return {rows,limits,catalog};
+  const [rows,limits,catalog]=await Promise.all([allRows('entries','select=*&kind=in.(income,expense)&date=gte.'+from+'&date=lt.'+end+'&order=date.desc,id.asc',token),allRows('limits','select=*&month=in.('+month+','+DEFAULT_MONTH+')&order=level,category',token),catalogFor(token)]);
+  return {rows,limits:mergeLimits(limits,month),catalog};
 }
 const label=(v,n=64)=>typeof v==='string'&&v.trim().length>0&&v.length<=n;
 const amount=v=>Number.isSafeInteger(v)&&v>0&&v<=9999999999;
@@ -133,9 +133,10 @@ export default async function handler(req,res){
       await insert('categories',{category:b.category.trim(),subcategory:b.subcategory.trim()},'resolution=ignore-duplicates,return=minimal');return send(200,{});
     }
     if(b.action==='limit'){
-      if(!validMonth(b.month)||!amount(b.cents)||!label(b.category)||!['category','owner'].includes(b.level))fail(400,'Check the budget amount and month.');
+      const forAll=b.scope==='default';
+      if((!forAll&&!validMonth(b.month))||!amount(b.cents)||!label(b.category)||!['category','owner'].includes(b.level))fail(400,'Check the budget amount and month.');
       if(b.level==='owner'?!['Shared',...people].includes(b.category):!(await catalogFor(token)).some(c=>c.category===b.category))fail(400,'Choose a valid budget.');
-      await insert('limits',{month:b.month,category:b.category,level:b.level,cents:b.cents},'resolution=merge-duplicates,return=minimal');return send(200,{});
+      await insert('limits',{month:forAll?DEFAULT_MONTH:b.month,category:b.category,level:b.level,cents:b.cents},'resolution=merge-duplicates,return=minimal');return send(200,{});
     }
     if(b.action==='receipt'){
       const hint=typeof b.hint==='string'?b.hint.trim().slice(0,500):'';
