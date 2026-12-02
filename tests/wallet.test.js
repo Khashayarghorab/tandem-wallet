@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cents, validDate, sample, summary, periodOf, periodRange, periodLabel, inPeriod } from '../public/model.js';
 import handler, {entryFields} from '../api/wallet.js';
-import {receipt,insights} from '../server/ai.js';
+import {receipt,insights,necessity} from '../server/ai.js';
 const item={id:'2d5a8412-4467-4a72-8e2b-a159ef01ccca',date:'2026-11-29',kind:'expense',person:'Mahnaz',owner:'Shared',funding:'direct',category:'Groceries',subcategory:'Food',description:'Shared groceries',cents:8000};
 test('Who pays never changes whose budget bears a purchase',()=>{
   for(const person of ['Mahnaz','Khashayar']) for(const funding of ['direct','pot']){
@@ -27,7 +27,7 @@ test('Amounts and dates are validated before recording',()=>{
   assert.equal(validDate('2025-02-29'),false);assert.equal(validDate('2024-02-29'),true);
   assert.throws(()=>entryFields({...item,owner:'Shared',category:'Mahnaz’s expenses'}));
   for(const r of sample('2026-11').rows)assert.ok(entryFields(r));
-  const {funding,...withoutAccount}=item;assert.deepEqual(entryFields(withoutAccount),withoutAccount);
+  const {funding,...withoutAccount}=item;assert.deepEqual(entryFields(withoutAccount),{...withoutAccount,need:null,flag:null,note:null});
 });
 async function call(body,headers={}){
   const res={headers:{},setHeader(k,v){this.headers[k]=v;},end(v){this.value=JSON.parse(v);}};
@@ -267,4 +267,35 @@ test('Unclear currency and card statements are read as CAD, not blanked or conve
     assert.equal(r.currency,'CAD');assert.equal(r.items[0].cents,1250);assert.equal(r.fx,null);assert.equal(fx,false);
     t.mock.restoreAll();
   }
+});
+
+test('Need/want, flags and notes are validated',()=>{
+  const {funding,...base}=item;
+  const f=entryFields({...base,need:'want',flag:'return',note:'  Wrong size, return by Dec 15 '});
+  assert.equal(f.need,'want');assert.equal(f.flag,'return');assert.equal(f.note,'Wrong size, return by Dec 15');
+  assert.equal(entryFields({...base,need:'',flag:'',note:''}).flag,null);
+  assert.throws(()=>entryFields({...base,need:'maybe'}));
+  assert.throws(()=>entryFields({...base,flag:'lost'}));
+  assert.throws(()=>entryFields({...base,note:'x'.repeat(501)}));
+  assert.throws(()=>entryFields({...base,kind:'income',category:null,subcategory:null,owner:null,need:'need'}));
+  assert.equal(entryFields({...base,kind:'income',category:null,subcategory:null,owner:null,flag:'follow_up'}).flag,'follow_up');
+});
+test('Receipt items carry a need or want label',async t=>{
+  process.env.OPENAI_API_KEY='test-key';
+  t.mock.method(globalThis,'fetch',async()=>Response.json({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify({document:'receipt',merchant:'Shop',date:'2026-11-20',currency:'CAD',subtotal:'',tax:'',total:'7.50',clear:true,note:'',items:[{raw:'MILK',name:'Milk',date:'',type:'purchase',amount:'4.00',category:'Groceries',subcategory:'Food',owner:'Shared',need:'need',note:''},{raw:'CHIPS',name:'Chips',date:'',type:'purchase',amount:'3.50',category:'Groceries',subcategory:'Food',owner:'Shared',need:'want',note:''}]})}]}]}));
+  const r=await receipt('data:image/jpeg;base64,AAAA',[{category:'Groceries',subcategory:'Food'}]);
+  assert.deepEqual(r.items.map(i=>i.need),['need','want']);
+});
+test('Necessity review maps refs to real items and ignores bad refs',async t=>{
+  process.env.OPENAI_API_KEY='test-key';
+  const rows=[{id:'a1',kind:'expense',description:'Rent',cents:150000,category:'Rent',subcategory:'Rent',owner:'Shared',date:'2026-11-25',need:'need'},
+    {id:'b2',kind:'expense',description:'Coffee shop',cents:650,category:'Dining',subcategory:'Coffee',owner:'Shared',date:'2026-11-26',need:null},
+    {id:'c3',kind:'income',description:'Pay',cents:500000,date:'2026-11-26'}];
+  let sent;
+  t.mock.method(globalThis,'fetch',async(u,o)=>{sent=JSON.parse(o.body);return Response.json({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify({summary:'Mostly needs.',review:[{ref:1,necessary:'maybe',reason:'Coffee out often.',advice:'Make coffee at home.'},{ref:7,necessary:'no',reason:'x',advice:'y'},{ref:1,necessary:'no',reason:'dup',advice:'dup'}],labels:[{ref:1,need:'want'},{ref:0,need:'want'}],buy:[{title:'Coffee beans',detail:'Save about $40 a month.'}]})}]}]});});
+  const r=await necessity(rows,{month:'2026-12'});
+  assert.equal(r.review.length,1);assert.equal(r.review[0].id,'b2');assert.equal(r.review[0].necessary,'maybe');
+  assert.deepEqual(r.labels,[{id:'b2',need:'want'}]);assert.equal(r.buy[0].title,'Coffee beans');
+  assert.ok(!JSON.stringify(sent).includes('"Pay"'));
+  await assert.rejects(()=>necessity([],{month:'2026-12'}));
 });
