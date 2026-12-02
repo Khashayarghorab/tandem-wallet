@@ -122,3 +122,11 @@ label.inline{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-botto
 .statusline .sep{margin:0 8px;color:#9aa39b;font-weight:400}
 .statusbody{margin-top:12px}
 .statusbody .coach{margin-bottom:0}
+.minis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:6px 0 14px}
+.mini{border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:2px}
+.mini span{font-size:.8rem;color:#5b655d}.mini b{font-size:1.25rem}.mini small{font-size:.75rem;color:#6b746c}
+.mini.neg b{color:#ad624a}.mini.warnmini{background:#fff6e0;border-color:#efd9a6}
+.snapnote{background:#fff6e0;border:1px solid #efd9a6;border-radius:10px;padding:8px 12px;font-size:.9rem;margin:0 0 14px}
+.snapgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:24px}
+.catline{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid #eef0ec;font-size:.92rem}
+.catline small{color:#7a837b;margin-left:4px}
