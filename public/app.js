@@ -6,6 +6,7 @@ const paths={flag:'M5 21V4 M5 4h11l-2 4 2 4H5',note:'M5 4h14v12l-4 4H5z M15 20v-
 const icon=k=>`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[k]||paths.wallet}"/></svg>`;
 const opts=arr=>arr.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join('');
 const navs=['Overview','Transactions','Categories','History','Reports','Budgets','Insights','Settings'];
+const MAIN=['Overview','Transactions','Budgets','Insights'],MORE=['Categories','History','Reports','Settings'];let moreOpen=false;
 const FLAGS={return:'Return',reimburse:'Reimbursement',follow_up:'Follow up'};
 let needReview=null,busyNeeds=false;
 let page='Overview',month=periodOf(localDate()),data={rows:[],catalog:[],limits:[]},cfg={},demo=false,who='',ready=false,rev=0,tips=null,filter='All',search='',busyAI=false;
@@ -167,7 +168,9 @@ function table(rows,limit=Infinity){
 const panelTitle=(title,sub='',action='')=>`<div class="panelhead"><div><h2>${title}</h2>${sub?`<p class="muted">${sub}</p>`:''}</div>${action}</div>`;
 function render(){
   if(!ready)return;
-  el('nav').innerHTML=navs.map(n=>`<button class="tab ${page===n?'active':''}" ${page===n?'aria-current="page"':''} data-page="${n}">${n}</button>`).join('');
+  // 4 main tabs; the rest sit under "More" so the header is not crowded.
+  const tabBtn=n=>`<button class="tab ${page===n?'active':''}" ${page===n?'aria-current="page"':''} data-page="${n}">${n}</button>`,inMore=MORE.includes(page);
+  el('nav').innerHTML=MAIN.map(tabBtn).join('')+`<div class="moremenu"><button class="tab ${inMore?'active':''}" data-action="toggleMore" aria-haspopup="true" aria-expanded="${moreOpen}">${inMore?page:'More'} ${icon('down')}</button>${moreOpen?`<div class="moredrop" role="menu">${MORE.map(n=>`<button role="menuitem" class="${page===n?'active':''}" data-page="${n}">${n}</button>`).join('')}</div>`:''}</div>`;
   el('mode').innerHTML=demo?'Local sample · CAD':`${esc(who)} · CAD ${btn('logout','Sign out','','textbtn')}`;
   const s=summary(data.rows,data.limits);
   const add=btn('scan','Scan receipt','scan')+btn('add','Add transaction','plus','primary');
@@ -589,8 +592,11 @@ function scanForm(){
       entryForm({},img,note,receiptId,payer);
     }catch(x){if(el('formError'))el('formError').textContent=x.message;b.disabled=false;b.textContent='Try another photo';}};
 }
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&moreOpen){moreOpen=false;render();}});
 document.addEventListener('click',async e=>{
-  const b=e.target.closest('button');if(!b)return;
+  const b=e.target.closest('button');
+  if(moreOpen&&b?.dataset.action!=='toggleMore'){moreOpen=false;if(!b?.dataset.page)render();}
+  if(!b)return;
   if(b.dataset.page){navigate(b.dataset.page);return;}
   try{switch(b.dataset.action){
     case 'close':el('dialog').close();break;
@@ -622,6 +628,7 @@ document.addEventListener('click',async e=>{
     case 'saveRules':{const text=el('rulesText').value.trim();const out=await api('rules',{rules:text});data.rules=out.rules;toast('Receipt rules saved.');break;}
     case 'logout':await api('logout');ready=false;who='';tips=null;data={rows:[],catalog:[],limits:[]};login();break;
     case 'insights':navigate('Insights');break;
+    case 'toggleMore':moreOpen=!moreOpen;render();break;
     case 'toggleStatus':statusOpen=!statusOpen;render();break;
     case 'flagDone':{const r=knownRows().find(x=>x.id===b.dataset.id);if(!r)break;await write('update',{...r,flag:null});await refresh();toast(`Done: ${r.description}`);break;}
     case 'markWant':{const r=knownRows().find(x=>x.id===b.dataset.id);if(!r)break;await write('update',{...r,need:'want'});await refresh();toast('Marked as want.');break;}

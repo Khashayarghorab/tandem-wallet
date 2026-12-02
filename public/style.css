@@ -130,3 +130,12 @@ label.inline{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-botto
 .snapgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:24px}
 .catline{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid #eef0ec;font-size:.92rem}
 .catline small{color:#7a837b;margin-left:4px}
+/* More menu */
+#nav{overflow:visible}
+.moremenu{position:relative}
+.moremenu>.tab{display:inline-flex;align-items:center;gap:4px}
+.moremenu>.tab .icon{width:14px;height:14px}
+.moredrop{position:absolute;right:0;top:calc(100% + 6px);z-index:30;min-width:170px;background:var(--paper);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 28px #1b2b2433;padding:6px;display:flex;flex-direction:column}
+.moredrop button{display:block;width:100%;justify-content:flex-start;text-align:left;background:none;border:0;border-radius:8px;padding:10px 12px;font:inherit;font-size:14px;cursor:pointer;color:inherit}
+.moredrop button:hover,.moredrop button.active{background:#edf2ec;font-weight:600}
+@media (max-width:720px){#nav{gap:2px}.moremenu{flex:1;display:flex}.moremenu>.tab{width:100%;justify-content:center;padding:8px 4px}.moremenu>.tab .icon{width:12px;height:12px}}
