@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { validMonth, validDate, people, periodRange, periodOf, addMonths, DEFAULT_MONTH, mergeLimits, localDate } from '../public/model.js';
-import { receipt, insights } from '../server/ai.js';
+import { receipt, insights, necessity } from '../server/ai.js';
 
 const fail=(status,message)=>{throw Object.assign(Error(message),{status});};
 const config=()=>Boolean(process.env.SUPABASE_URL&&process.env.SUPABASE_PUBLISHABLE_KEY);
@@ -53,6 +53,9 @@ async function state(month,token){
 const label=(v,n=64)=>typeof v==='string'&&v.trim().length>0&&v.length<=n;
 const amount=v=>Number.isSafeInteger(v)&&v>0&&v<=9999999999;
 const UUID=/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
+export const FLAGS=['return','reimburse','follow_up'];
+// Flagged items from any month, so a return from last month is not forgotten.
+const getFlagged=token=>upstream(table('entries','select=*&flag=not.is.null&order=date.desc,id.asc&limit=100'),{token}).catch(()=>[]);
 export function entryFields(b){
   if(!/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(b.id)||!validDate(b.date)||!['income','expense'].includes(b.kind)||!people.includes(b.person)||!amount(b.cents)||!label(b.description,120)) fail(400,'Check the date, amount, person and description.');
   const {id,date,kind,person,cents}=b;
@@ -61,7 +64,12 @@ export function entryFields(b){
   if(expense&&people.some(p=>b.category===p+'’s expenses'&&b.owner!==p)) fail(400,'The personal category must match the expense owner.');
   const receipt=b.receipt==null||b.receipt===''?null:String(b.receipt);
   if(receipt&&(!expense||!UUID.test(receipt))) fail(400,'Check the receipt link.');
-  return {id,date,kind,person,cents,description:b.description.trim(),owner:expense?b.owner:null,category:expense?b.category:null,subcategory:expense?b.subcategory:null,...(receipt?{receipt}:{})};
+  // Need/want (expenses only), a flag that asks for action, and a free note.
+  if(b.need!=null&&b.need!==''&&!(expense&&['need','want'].includes(b.need)))fail(400,'Choose Need or Want for an expense.');
+  if(b.flag!=null&&b.flag!==''&&!FLAGS.includes(b.flag))fail(400,'Choose a valid flag.');
+  if(b.note!=null&&(typeof b.note!=='string'||b.note.length>500))fail(400,'Keep the note under 500 characters.');
+  const note=typeof b.note==='string'&&b.note.trim()?b.note.trim():null;
+  return {id,date,kind,person,cents,description:b.description.trim(),owner:expense?b.owner:null,category:expense?b.category:null,subcategory:expense?b.subcategory:null,need:expense&&b.need?b.need:null,flag:b.flag||null,note,...(receipt?{receipt}:{})};
 }
 // Recurring bills and income: the date of item `day` (1-28) inside budget month p (25th to 24th).
 export function occurrence(p,day){const d=String(day).padStart(2,'0');return day>=25?addMonths(p,-1)+'-'+d:p+'-'+d;}
@@ -129,8 +137,8 @@ export default async function handler(req,res){
     const {token,person}=await authenticate(req,res);
     if(b.action==='state'){
       if(validMonth(b.month)&&b.month===periodOf(localDate()))await materialize(token).catch(()=>{});
-      const [s,rules,goals,recurring]=await Promise.all([state(b.month,token),getRules(token),getGoals(token),getRecurring(token)]);
-      return send(200,{...s,rules,goals,recurring,person});
+      const [s,rules,goals,recurring,flagged]=await Promise.all([state(b.month,token),getRules(token),getGoals(token),getRecurring(token),getFlagged(token)]);
+      return send(200,{...s,rules,goals,recurring,flagged,person});
     }
     if(b.action==='rules'){
       const rules=typeof b.rules==='string'?b.rules.trim():'';
@@ -206,13 +214,18 @@ export default async function handler(req,res){
     }
     if(b.action==='receipt'){
       const hint=typeof b.hint==='string'?b.hint.trim().slice(0,500):'';
-      const [catalog,rules,history]=await Promise.all([catalogFor(token),getRules(token),upstream(table('entries','select=description,category,subcategory,owner&kind=eq.expense&order=date.desc,id.asc&limit=400'),{token}).catch(()=>[])]);
+      const [catalog,rules,history]=await Promise.all([catalogFor(token),getRules(token),upstream(table('entries','select=description,category,subcategory,owner,need&kind=eq.expense&order=date.desc,id.asc&limit=400'),{token}).catch(()=>[])]);
       return send(200,await receipt(b.image,catalog,{hint,rules,history}));
     }
     if(b.action==='insights'){
       if(!validMonth(b.month))fail(400,'Choose a valid month.');
       const [s,previous]=await Promise.all([state(b.month,token),allRows('entries','select=date,kind,person,owner,category,subcategory,cents&kind=in.(income,expense)&date=gte.'+periodRange(addMonths(b.month,-3)).from+'&date=lt.'+periodRange(b.month).from+'&order=date.asc,id.asc',token)]);
       return send(200,await insights(s.rows,s.limits,b.month,{previous}));
+    }
+    if(b.action==='necessity'){
+      if(!validMonth(b.month))fail(400,'Choose a valid month.');
+      const [s,previous]=await Promise.all([state(b.month,token),allRows('entries','select=description,category,subcategory,owner,need,cents&kind=eq.expense&date=gte.'+periodRange(addMonths(b.month,-3)).from+'&date=lt.'+periodRange(b.month).from,token).catch(()=>[])]);
+      return send(200,await necessity(s.rows,{month:b.month,previous,limits:s.limits}));
     }
     if(b.action==='history'){
       if(!validMonth(b.month))fail(400,'Choose a valid month.');
