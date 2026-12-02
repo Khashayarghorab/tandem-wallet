@@ -88,3 +88,32 @@ label.inline{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-botto
 .steps{margin:0;padding-left:18px;line-height:1.7}
 .itemrow.bad{border-color:#ad624a;background:#fbefe9;box-shadow:0 0 0 2px #ad624a33}
 .datewarn{border:1px solid #d9a441;background:#fff6e0;border-radius:10px;padding:10px 12px;font-size:.9rem;line-height:1.4}.datewarn button{margin-top:8px;display:block}
+/* Need / want, flags and notes */
+.badges{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.badge{display:inline-flex;align-items:center;gap:3px;font-size:.72rem;font-weight:600;line-height:1;padding:3px 7px;border-radius:999px;background:#eef0ec;color:#40483f;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.badge .icon{width:12px;height:12px}
+.badge.need{background:#e3f1e8;color:#1f6b3d}
+.badge.want{background:#fdeedd;color:#9a4f0c}
+.badge.flag{background:#fbe4e1;color:#a2352a}
+.badge.note{background:#eef0ec;color:#4b5249;font-weight:500}
+.badge.no{background:#fbe4e1;color:#a2352a}
+.badge.maybe{background:#fff3d6;color:#8a5a00}
+.needbar{display:flex;height:14px;border-radius:999px;overflow:hidden;background:#eef0ec;gap:2px;margin:6px 0 10px}
+.needbar .seg{display:block;height:100%}
+.seg.need,.dot.need{background:#2f8f5b}.seg.want,.dot.want{background:#f08a24}.seg.none,.dot.none{background:#c9cec6}
+.needlegend{display:flex;flex-wrap:wrap;gap:14px;font-size:.9rem}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:middle}
+.attention{border-left:4px solid #d9614f}
+.flagrow{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:10px 0;border-top:1px solid #eef0ec}
+.flagrow:first-of-type{border-top:0}
+.flagrow>div:first-child{flex:1;min-width:0}
+.flagactions{display:flex;gap:6px;align-items:center;flex-shrink:0}
+.flagnote{margin-top:4px;font-size:.88rem;background:#f7f8f5;border-radius:8px;padding:6px 8px}
+.reviewitem{border:1px solid #e4e7e1;border-radius:12px;padding:12px;margin-top:10px}
+.reviewitem p{margin:6px 0}
+.reviewhead{display:flex;justify-content:space-between;gap:10px}
+.advice{display:flex;gap:6px;align-items:flex-start;color:#1f5f3a}
+.advice .icon{flex-shrink:0;margin-top:2px}
+.needsummary{margin:12px 0;font-size:1rem}
+.subhead{font-size:1rem;margin:18px 0 4px}
+.itemnote{width:100%;margin-top:8px}
