@@ -117,3 +117,8 @@ label.inline{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-botto
 .needsummary{margin:12px 0;font-size:1rem}
 .subhead{font-size:1rem;margin:18px 0 4px}
 .itemnote{width:100%;margin-top:8px}
+.statusstrip{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:10px 16px;margin:0 0 16px}
+.statusline{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;font-size:.92rem;font-weight:600}
+.statusline .sep{margin:0 8px;color:#9aa39b;font-weight:400}
+.statusbody{margin-top:12px}
+.statusbody .coach{margin-bottom:0}
