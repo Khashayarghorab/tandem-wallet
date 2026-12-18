@@ -128,7 +128,7 @@ With no Supabase settings, the app opens the **sample wallet**, so you can try e
 ### Connect your own database and AI
 
 1. Create a Supabase project and run `db/schema.sql` in its SQL editor. Then run the other files in `db/` (receipts, goals and recurring items, needs and flags).
-2. Copy `.env.example` to `.env.local` and set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`.
+2. Copy `.env.example` to `.env.local` and set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` and `HOUSEHOLD_EMAILS` (the email addresses allowed to sign up, comma separated). Put the same addresses in `db/household-registration.sql` before you run it.
 3. For the AI features, set `OPENAI_API_KEY`. Optionally set `OPENAI_MODEL`.
 4. Deploy to Vercel with the same environment variables.
 
