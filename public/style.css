@@ -139,3 +139,8 @@ label.inline{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-botto
 .moredrop button{display:block;width:100%;justify-content:flex-start;text-align:left;background:none;border:0;border-radius:8px;padding:10px 12px;font:inherit;font-size:14px;cursor:pointer;color:inherit}
 .moredrop button:hover,.moredrop button.active{background:#edf2ec;font-weight:600}
 @media (max-width:720px){#nav{gap:2px}.moremenu{flex:1;display:flex}.moremenu>.tab{width:100%;justify-content:center;padding:8px 4px}.moremenu>.tab .icon{width:12px;height:12px}}
+.access{margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}
+.access p{margin:4px 0 10px}
+.accessbtn{display:inline-flex;align-items:center;gap:8px;padding:10px 16px;border:1px solid var(--line);border-radius:10px;font-weight:600;text-decoration:none;color:inherit;background:#f3f6f1}
+.accessbtn:hover{background:#e8efe6}
+.access a:not(.accessbtn){color:#1f5f3a;font-weight:600}
