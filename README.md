@@ -6,7 +6,7 @@ I built it to replace the spreadsheet my partner and I used for our household bu
 
 ![Tandem overview](docs/screenshots/overview.png)
 
-> The screenshots show the built-in **sample wallet**. All names, amounts and receipts in them are made up.
+> The screenshots show the built-in **sample wallet**, with made-up people (Sara and Alex), amounts and receipts.
 
 ---
 
