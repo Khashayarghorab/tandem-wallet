@@ -1,31 +1,135 @@
-# Tandem household wallet
+# Tandem: an AI-powered household budget app
 
-A shared CAD wallet for Mahnaz and Khashayar. Each expense has a payer, a budget owner and a category/subcategory. A shared purchase uses only the Shared allowance, even if one partner pays from their own account. Both partners’ earnings fund one household total. The income breakdown shows who earned each amount.
+**Tandem** is a shared budgeting app for couples and households. Take a photo of a receipt and the AI turns it into clean, categorized expenses. It also reviews your month and tells you which purchases you could skip next time.
 
-## Try it
+I built it to replace the spreadsheet my partner and I used for our household budget. It runs on our phones every day as an installable web app.
 
-Use Node 22.13 or later. From the project directory run `npm run dev` and open the printed address. With no Supabase configuration the local server opens a sample wallet stored in this browser. `node scripts/demo.js` generates an offline HTML edition with sample data. Open it in a browser. Use sample details there. The online edition starts at sign-in and uses only the database.
+![Tandem overview](docs/screenshots/overview.png)
 
-Use **Budgets → Set a limit** for Shared, Mahnaz or Khashayar in the selected month. Add category limits for more detail. **Add category** can create a new pair or add a subcategory to an existing category. Under **Transactions**, record income or an expense. Choose whose allowance an expense uses separately from who paid.
+> The screenshots show the built-in **sample wallet**. All names, amounts and receipts in them are made up.
 
-**Scan receipt** accepts a phone photo. With AI enabled the server sends a resized JPEG and your category list to OpenAI. Choose the payer and scan. Clear CAD purchases save automatically. Mixed receipts and uncertain details open for correction before saving. Closing a review discards the draft. Rescanning the identical processed image uses the same entry ID. One receipt creates one entry. Enter separate amounts manually for purchases split across budgets. Unclear or foreign currency totals require a CAD amount. **Insights → Generate advice** sends monthly aggregates and limits to the provider.
+---
 
-## Connect the live database
+## ✨ AI features
 
-1. Create a dedicated Supabase project. Run `db/schema.sql` once in its SQL editor. The migration seeds the categories only. Row-level security restricts access to the two household members.
-2. Run `db/household-registration.sql` in the SQL editor. Registration is restricted to the two household email addresses. Each new Auth user receives the matching household membership.
-3. Leave email confirmation enabled. Each partner selects **First visit? Create account** on the wallet login page, chooses a password of at least 12 characters, confirms the email from Supabase, and returns to sign in. In Authentication → URL Configuration set the Site URL to the final wallet HTTPS URL before registration.
+### 📸 Receipt and card statement scanning
 
-4. Copy `.env.example` to `.env.local` for local connected use. Set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` from the project's Connect panel. The backend uses a publishable key and each signed-in user's access token. Keep service-role keys out of this application.
-5. For automatic receipt reading and advice, set `OPENAI_API_KEY`. The default vision model is `gpt-4.1-mini`. Optionally override `OPENAI_MODEL` with a Responses API model supporting image input and strict JSON schemas. AI usage may incur provider charges. Manual recording works without an AI key.
+Snap a photo of a receipt, or a screenshot of a card statement, and Tandem fills in the expenses for you.
 
-## Deploy privately maintained source to Vercel
+<img src="docs/screenshots/receipt-review.png" alt="AI receipt review" width="380" align="right">
 
-Create a **private personal GitHub repository** and push this source. Keep `.env.local`, user passwords and receipt photos out of Git. From Vercel, import the private repository and choose the Other framework preset. The included configuration builds the static frontend and a Node function at `/api/wallet`. Set the environment variables above for Production, then deploy. Environment changes take effect after redeployment. Use a separate test database if enabling Preview deployments with data access.
+- **One expense per item.** A Costco receipt becomes separate entries, so groceries and household supplies each go to the right place.
+- **Readable names.** Cryptic receipt codes such as `ORG OLIVE OIL 2PK 491052` become *"Organic olive oil, 2-pack"*.
+- **Budget, category and Need/Want are chosen for you.** Each item gets a category and subcategory, the right budget (Shared or one partner's), and a *Need* or *Want* label.
+- **Discounts are handled.** Coupon and instant-savings lines are merged into the item they belong to, and the items are checked against the receipt total.
+- **Card statements work too.** Every line keeps its own date, and payments and refunds are left out.
+- **Currency-aware.** Amounts default to CAD. Receipts that clearly print another currency are converted with that day's exchange rate.
+- **It learns from you.** Household rules (for example "coffee beans → Groceries, Shared"), a note for each scan, and your past corrections all guide the next scan.
+- **Safe by design.** You always review uncertain items before they are saved. A duplicate check, a date check (for receipts outside the current budget month) and clear messages for missing fields stop silent mistakes.
 
-Both partners can then use the same HTTPS address on their phones. They sign in separately. The transaction list refreshes on load, when the tab regains focus, and after a save. The sample wallet never migrates into the live database.
+<br clear="right">
 
-## Verify
+### 🤔 "Was it necessary?" spending review
 
-Run `npm test` and `npm run build`. Once connected, sign in on two devices. Set distinct budgets, record a shared grocery purchase paid by one person and confirm that only Shared spending moves. Confirm a corrected receipt appears once and that a cancelled draft never appears. Check the payment provider’s usage dashboard after the first AI request.
+One click and the AI looks at every purchase in the current budget month:
 
+- **Could skip next time:** the purchases that look unnecessary, biggest savings first. Each one has the reason and one concrete tip.
+- **Smart buys:** things worth buying because they save money over time.
+- **Need/Want labels:** suggested for any expense you haven't labeled yet. You can apply them all with one click.
+- **One-tap actions:** *Mark as want*, or *Flag to return* so the item shows up in **Needs attention**.
+
+![AI necessity review](docs/screenshots/ai-necessity.png)
+
+### 💡 Budget advice
+
+The AI compares this month with your average of the 3 months before. It names the biggest changes in dollars and percent and suggests one practical action for each. When the month is still in progress, it compares fairly by scaling the average to the days so far.
+
+### How the AI is built
+
+- **OpenAI Responses API with strict JSON schemas**, so every answer has a fixed, validated shape.
+- **The server checks every AI answer** before it reaches the screen. Amounts are parsed safely, unknown categories fall back to *Other / General* with a note, and results are matched back to real records by reference.
+- **Prompt-injection aware:** receipt text, item names and labels are treated as data, never as instructions.
+- **Privacy:** only what each task needs is sent: a resized receipt photo and your category list, or item names, categories and amounts for the review. Monthly advice uses totals only.
+
+---
+
+## 🧾 Everyday budgeting features
+
+| | |
+|---|---|
+| **Shared and personal budgets** | Each expense uses one budget: *Shared*, or one partner's. Who paid is tracked separately from whose budget it uses. |
+| **Budget months that match payday** | Months run from the 25th to the 24th and are named after the month they end in. |
+| **Category limits** | Set default limits (for example Groceries $800) or limits for one month only, with progress bars. |
+| **Needs vs wants** | See how this month splits between needs, wants and unlabeled spending. |
+| **Flags and notes** | Flag expenses to *Return*, *Reimbursement* or *Follow up*, add a note, and see them all under **Needs attention** until you mark them done. |
+| **Monthly snapshot** | Income, spending, net, daily pace, every budget and category, and the biggest expenses, all in one place. |
+| **History and trends** | 12-month charts for income vs spending, shared vs personal, and spending by category, plus a category trend table. |
+| **Alerts** | Warnings when a budget gets close to its limit, with optional browser notifications. |
+| **Savings goals** | Track targets and progress. |
+| **Recurring bills and income** | Rent, subscriptions and pay are added automatically every month. |
+| **Reports and export** | Search any date range and download a CSV (including Need/Want, flags and notes). Full backup export. |
+| **Installable** | Works as a phone app (PWA), with an offline-friendly service worker. |
+
+<p>
+  <img src="docs/screenshots/snapshot.png" alt="Monthly snapshot" width="49%">
+  <img src="docs/screenshots/categories.png" alt="Categories compared with the usual" width="49%">
+</p>
+
+![12-month history](docs/screenshots/history.png)
+
+<img src="docs/screenshots/mobile.png" alt="Tandem on a phone" width="300">
+
+---
+
+## 🛠 Tech stack
+
+- **Frontend:** vanilla JavaScript, HTML and CSS. No framework, installable PWA, hand-built charts.
+- **Backend:** a Node.js serverless function on **Vercel** (`/api/wallet`).
+- **Database and auth:** **Supabase** (Postgres + Auth) with **row-level security**. Each request uses the signed-in user's own token; the app never uses a service-role key.
+- **AI:** **OpenAI** Responses API (vision + structured outputs), default model `gpt-4.1-mini`.
+- **Exchange rates:** [Frankfurter](https://frankfurter.dev) API.
+- **Tests:** Node's built-in test runner, 27 tests covering money parsing, budget months, validation and the AI pipelines (with mocked responses).
+
+```mermaid
+flowchart LR
+  A[Phone / browser<br>PWA] -->|HTTPS, session cookie| B[Vercel function<br>/api/wallet]
+  B -->|user's own token| C[(Supabase<br>Postgres + RLS)]
+  B -->|strict JSON schema| D[OpenAI<br>Responses API]
+  B --> E[Frankfurter<br>exchange rates]
+```
+
+### Security notes
+
+- Sessions use `HttpOnly; SameSite=Strict` cookies.
+- Row-level security in Postgres: only household members can read or change household data.
+- Sign-up is **invite-only**. Visitors can request access by email from the sign-in page.
+- CSV export is protected against spreadsheet formula injection.
+
+---
+
+## 🚀 Run it locally
+
+Requires **Node 22** or later.
+
+```bash
+npm run dev     # opens a sample wallet stored in your browser (no database needed)
+npm test        # runs the test suite
+npm run build   # builds the static frontend
+```
+
+With no Supabase settings, the app opens the **sample wallet**, so you can try everything except the AI features.
+
+### Connect your own database and AI
+
+1. Create a Supabase project and run `db/schema.sql` in its SQL editor. Then run the other files in `db/` (receipts, goals and recurring items, needs and flags).
+2. Copy `.env.example` to `.env.local` and set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`.
+3. For the AI features, set `OPENAI_API_KEY`. Optionally set `OPENAI_MODEL`.
+4. Deploy to Vercel with the same environment variables.
+
+---
+
+## 📌 Status
+
+Tandem is a personal project in daily use by one household. Supporting many separate households (multi-tenant data, invites and per-household categories) is the next step.
+
+Built by **Khashayar Ghorab**.
