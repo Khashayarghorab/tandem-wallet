@@ -53,6 +53,9 @@ async function state(month,token){
 const label=(v,n=64)=>typeof v==='string'&&v.trim().length>0&&v.length<=n;
 const amount=v=>Number.isSafeInteger(v)&&v>0&&v<=9999999999;
 const UUID=/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
+// The household's email addresses live in a Vercel setting (HOUSEHOLD_EMAILS, comma separated), not in the code.
+// With no setting, nobody can sign up or reset a password (signing in still works).
+const household=()=>String(process.env.HOUSEHOLD_EMAILS||'').toLowerCase().split(',').map(s=>s.trim()).filter(Boolean);
 export const FLAGS=['return','reimburse','follow_up'];
 // Flagged items from any month, so a return from last month is not forgotten.
 const getFlagged=token=>upstream(table('entries','select=*&flag=not.is.null&order=date.desc,id.asc&limit=100'),{token}).catch(()=>[]);
@@ -104,7 +107,7 @@ export default async function handler(req,res){
     if(!config()) fail(503,'Connect Supabase to enable the shared wallet.');
     if(b.action==='recover'){
       const email=String(b.email||'').trim().toLowerCase();
-      if(!['ghorab.khashayar@gmail.com','abasimahenaz@gmail.com'].includes(email))fail(400,'Use your household email address.');
+      if(!household().includes(email))fail(400,'Use your household email address.');
       await upstream('/auth/v1/recover',{method:'POST',body:{email}});
       return send(200,{message:'Check your inbox and Spam folder for a password reset email. Open the latest link to choose your new password.'});
     }
@@ -118,7 +121,7 @@ export default async function handler(req,res){
     }
     if(b.action==='signup'){
       const email=String(b.email||'').trim().toLowerCase();
-      if(!['ghorab.khashayar@gmail.com','abasimahenaz@gmail.com'].includes(email))fail(403,'This email does not have access yet. Tandem is invite-only: use “Request access by email” below to ask for an account.');
+      if(!household().includes(email))fail(403,'This email does not have access yet. Tandem is invite-only: use “Request access by email” below to ask for an account.');
       if(!label(b.password,256)||b.password.length<12)fail(400,'Choose a password with at least 12 characters.');
       await upstream('/auth/v1/signup',{method:'POST',body:{email,password:b.password}});
       return send(200,{message:'Check your email to confirm your account, then return here to sign in.'});
