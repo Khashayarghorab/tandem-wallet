@@ -118,7 +118,7 @@ export default async function handler(req,res){
     }
     if(b.action==='signup'){
       const email=String(b.email||'').trim().toLowerCase();
-      if(!['ghorab.khashayar@gmail.com','abasimahenaz@gmail.com'].includes(email))fail(403,'Registration is restricted to the two household email addresses.');
+      if(!['ghorab.khashayar@gmail.com','abasimahenaz@gmail.com'].includes(email))fail(403,'This email does not have access yet. Tandem is invite-only: use “Request access by email” below to ask for an account.');
       if(!label(b.password,256)||b.password.length<12)fail(400,'Choose a password with at least 12 characters.');
       await upstream('/auth/v1/signup',{method:'POST',body:{email,password:b.password}});
       return send(200,{message:'Check your email to confirm your account, then return here to sign in.'});
