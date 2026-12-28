@@ -7,6 +7,11 @@ test('store names written a little differently still match', () => {
   assert.equal(out.cancelled, 1);
   assert.equal(out.items[0].cents, 7500);
 });
+test('the same brand with a different branch still matches', () => {
+  const out = netRefunds([{ description: 'Shoe Hub Downtown', cents: 6000 }], [{ name: 'SHOE HUB online', cents: 6000 }]);
+  assert.equal(out.cancelled, 1);
+  assert.equal(out.items.length, 0);
+});
 test('statement returns cancel their purchase', () => {
   const items = [
     { description: 'Shoe Shop, Riverside', cents: 5000 },
