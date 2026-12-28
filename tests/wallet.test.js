@@ -151,7 +151,22 @@ test('Card statements keep each transaction date and skip payments',async t=>{
   const r=await receipt('data:image/jpeg;base64,AAAA',catalog);
   assert.equal(r.statement,true);assert.equal(r.autoSave,false);
   assert.deepEqual(r.items.map(i=>[i.description,i.date,i.cents]),[['H-Mart, Toronto','2024-04-22',18034],['Presto transit, Dundas station','2024-04-21',660],['Sobeys, Richmond Hill','2024-04-20',3917]]);
-  assert.match(r.note,/1 payment or refund line was left out/);
+  assert.match(r.note,/1 card payment or cash back line was left out/);
+});
+test('Statement PDFs are sent as a file, and returns cancel their purchase',async t=>{
+  process.env.OPENAI_API_KEY='test-only';
+  let sent;
+  t.mock.method(globalThis,'fetch',async(url,o)=>{sent=JSON.parse(o.body);return Response.json({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify({document:'statement',merchant:'Sample Bank Visa',date:'2026-12-24',currency:'CAD',subtotal:'',tax:'',total:'',clear:true,note:'',items:[
+    {raw:'SHOE SHOP RIVERSIDE',name:'Shoe Shop, Riverside',date:'2026-11-28',type:'purchase',amount:'50.00',category:'Other',subcategory:'General',owner:'Unknown',need:'want',note:''},
+    {raw:'MAPLE MARKET LAKESIDE',name:'Maple Market, Lakeside',date:'2026-12-20',type:'purchase',amount:'12.40',category:'Other',subcategory:'General',owner:'Shared',need:'need',note:''},
+    {raw:'SHOE SHOP RIVERSIDE',name:'Shoe Shop, Riverside',date:'2026-12-15',type:'refund',amount:'-50.00',category:'Other',subcategory:'General',owner:'Unknown',need:'want',note:''},
+    {raw:'CASHBACK/REMISE EN ARGENT',name:'Cash back',date:'2026-12-21',type:'payment',amount:'-10.00',category:'Other',subcategory:'General',owner:'Shared',need:'need',note:''}]})}]}]});});
+  const r=await receipt('data:application/pdf;base64,JVBERi0=',[{category:'Other',subcategory:'General'}]);
+  const file=sent.input[0].content.find(c=>c.type==='input_file');
+  assert.equal(file.file_data,'data:application/pdf;base64,JVBERi0=');
+  assert.equal(sent.max_output_tokens,32000);
+  assert.deepEqual(r.items.map(i=>[i.description,i.cents]),[['Maple Market, Lakeside',1240]]);
+  assert.match(r.note,/1 return on this statement was taken off its purchase/);
 });
 test('Advice compares with previous months without sending descriptions',async t=>{
   process.env.OPENAI_API_KEY='test-only';
