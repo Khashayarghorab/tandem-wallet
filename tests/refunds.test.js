@@ -2,6 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { netRefunds } from '../server/ai.js';
 
+test('store names written a little differently still match', () => {
+  const out = netRefunds([{ description: 'Rose Boutique', cents: 9000 }], [{ name: 'Rose Boutique Inc #12', cents: 1500 }]);
+  assert.equal(out.cancelled, 1);
+  assert.equal(out.items[0].cents, 7500);
+});
 test('statement returns cancel their purchase', () => {
   const items = [
     { description: 'Shoe Shop, Riverside', cents: 5000 },
