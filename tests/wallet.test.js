@@ -168,6 +168,13 @@ test('Statement PDFs are sent as a file, and returns cancel their purchase',asyn
   assert.deepEqual(r.items.map(i=>[i.description,i.cents]),[['Maple Market, Lakeside',1240]]);
   assert.match(r.note,/1 return on this statement was taken off its purchase/);
 });
+test('Statement totals that do not match the lines are flagged',async t=>{
+  process.env.OPENAI_API_KEY='test-only';
+  t.mock.method(globalThis,'fetch',async()=>Response.json({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify({document:'statement',statement_purchases:'90.00',statement_credits:'',merchant:'Sample Bank Visa',date:'2026-12-20',currency:'CAD',subtotal:'',tax:'',total:'',clear:true,note:'',items:[
+    {raw:'MAPLE MARKET',name:'Maple Market, Lakeside',date:'2026-12-20',type:'purchase',amount:'40.00',category:'Other',subcategory:'General',owner:'Shared',need:'need',note:''}]})}]}]}));
+  const r=await receipt('data:application/pdf;base64,JVBERi0=',[{category:'Other',subcategory:'General'}]);
+  assert.match(r.note,/Purchases add up to \$40\.00, but the statement says \$90\.00/);
+});
 test('Advice compares with previous months without sending descriptions',async t=>{
   process.env.OPENAI_API_KEY='test-only';
   let sent;
